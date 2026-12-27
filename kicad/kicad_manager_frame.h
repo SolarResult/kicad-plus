@@ -38,7 +38,7 @@ class MDW_STATUS_PILL;
 struct MDW_EVENT;
 class LOCAL_HISTORY_PANE;
 class GIT_COMMIT_PANE;
-class UPDATE_MANAGER;
+class PLUS_UPDATER;
 
 /**
  * The main KiCad project manager frame.  It is not a KIWAY_PLAYER.
@@ -252,6 +252,9 @@ public:
 
     void SetPcmButton( BITMAP_BUTTON* aButton );
 
+    /// Look for a newer KiCad Plus. @param aAsked is true if the user asked for it.
+    void CheckForUpdates( bool aAsked );
+
     void CreatePCM();   // creates the PLUGIN_CONTENT_MANAGER
 
     // Used only on Windows: stores the info message about file watcher
@@ -317,7 +320,7 @@ private:
     std::shared_ptr<PLUGIN_CONTENT_MANAGER> m_pcm;
     BITMAP_BUTTON*                          m_pcmButton;
     int                                     m_pcmUpdateCount;
-    std::unique_ptr<UPDATE_MANAGER>         m_updateManager;
+    std::unique_ptr<PLUS_UPDATER>           m_updater;
 };
 
 

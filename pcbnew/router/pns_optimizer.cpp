@@ -336,6 +336,25 @@ bool CORNER_COUNT_LIMIT_CONSTRAINT::Check( int aVertex1, int aVertex2, const LIN
     return true;
 }
 
+
+bool PRESERVE_ENDS_CONSTRAINT::Check( int aVertex1, int aVertex2, const LINE* aOriginLine,
+                                      const SHAPE_LINE_CHAIN& aCurrentPath,
+                                      const SHAPE_LINE_CHAIN& aReplacement )
+{
+    if( aReplacement.SegmentCount() < 1 )
+        return true;
+
+    if( aVertex1 == 0
+        && DIRECTION_45( aReplacement.CSegment( 0 ) ) != DIRECTION_45( aCurrentPath.CSegment( 0 ) ) )
+    {
+        return false;
+    }
+
+    return aVertex2 < aCurrentPath.PointCount() - 1
+           || DIRECTION_45( aReplacement.CSegment( -1 ) ) == DIRECTION_45( aCurrentPath.CSegment( -1 ) );
+}
+
+
 bool OBTUSE_ONLY_CONSTRAINT::Check( int aVertex1, int aVertex2, const LINE* aOriginLine,
                                     const SHAPE_LINE_CHAIN& aCurrentPath,
                                     const SHAPE_LINE_CHAIN& aReplacement )
@@ -735,6 +754,12 @@ bool OPTIMIZER::Optimize( const LINE* aLine, LINE* aResult, LINE* aRoot )
     if( m_effortLevel & KEEP_TOPOLOGY )
     {
         auto c = new KEEP_TOPOLOGY_CONSTRAINT( m_world );
+        addConstraint( c );
+    }
+
+    if( m_effortLevel & PRESERVE_ENDS )
+    {
+        auto c = new PRESERVE_ENDS_CONSTRAINT( m_world );
         addConstraint( c );
     }
 

@@ -1140,7 +1140,7 @@ protected:
     std::optional<int> getLocalThermalSpokeWidthProperty() const
     {
         // The KiCad GUI doesn't currently support custom spoke angles per layer.
-        return GetLocalSpokeWidthOverride( PADSTACK::TEMP_ALL_LAYERS );
+        return GetLocalThermalSpokeWidthOverride( PADSTACK::TEMP_ALL_LAYERS );
     }
     void setLocalThermalSpokeWidthProperty( std::optional<int> aWidth )
     {

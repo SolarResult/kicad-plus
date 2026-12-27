@@ -20,6 +20,7 @@
 #ifndef TOOLBARS_PCB_EDITOR_H_
 #define TOOLBARS_PCB_EDITOR_H_
 
+#include <settings/parameters.h>
 #include <tool/action_toolbar.h>
 #include <tool/ui/toolbar_configuration.h>
 
@@ -30,6 +31,7 @@ public:
     static ACTION_TOOLBAR_CONTROL viaDiameter;
     static ACTION_TOOLBAR_CONTROL viaStack;
     static ACTION_TOOLBAR_CONTROL currentVariant;
+    static ACTION_TOOLBAR_CONTROL cornerShape;
 };
 
 /**
@@ -40,11 +42,32 @@ class PCB_EDIT_TOOLBAR_SETTINGS : public TOOLBAR_SETTINGS
 public:
     PCB_EDIT_TOOLBAR_SETTINGS() :
             TOOLBAR_SETTINGS( "pcbnew-toolbars" )
-    {}
+    {
+        // Must come after the toolbars themselves, which are loaded by the base class
+        m_params.emplace_back( new PARAM_LAMBDA<int>( "plus_version",
+                [this]() -> int
+                {
+                    return m_plusVersion;
+                },
+                [this]( int aVersion )
+                {
+                    addPlusItems( aVersion );
+                },
+                0 ) );
+    }
 
     ~PCB_EDIT_TOOLBAR_SETTINGS() {}
 
     std::optional<TOOLBAR_CONFIGURATION> DefaultToolbarConfig( TOOLBAR_LOC aToolbar ) override;
+
+private:
+    /**
+     * Add the buttons that KiCad Plus introduced since \a aFileVersion to the toolbars the user has
+     * customized.  This happens only once, so that the user can remove them again.
+     */
+    void addPlusItems( int aFileVersion );
+
+    int m_plusVersion = 0;
 };
 
 #endif /* TOOLBARS_PCB_EDITOR_H_ */

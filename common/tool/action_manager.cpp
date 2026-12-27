@@ -216,6 +216,8 @@ bool ACTION_MANAGER::RunHotKey( int aHotKey ) const
 
         if( runAction )
             return m_toolMgr->RunAction( *context );
+        else
+            m_toolMgr->GetToolHolder()->HandleDisabledHotkey( *context );
     }
 
     // A context action that cannot run releases the key, otherwise its tool would shadow the
@@ -241,6 +243,9 @@ bool ACTION_MANAGER::RunHotKey( int aHotKey ) const
 
             if( runAction && m_toolMgr->RunAction( *act ) )
                 return true;
+
+            if( !runAction )
+                m_toolMgr->GetToolHolder()->HandleDisabledHotkey( *act );
         }
     }
 

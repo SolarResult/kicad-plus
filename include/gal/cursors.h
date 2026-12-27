@@ -21,7 +21,10 @@
 #define CURSOR_STORE__H
 
 #include <gal/gal.h>
+#include <gal/color4d.h>
+
 #include <wx/cursor.h>
+#include <wx/image.h>
 
 #include <map>
 #include <vector>
@@ -130,6 +133,31 @@ public:
      * @return             stock cursor type, or wxCURSOR_MAX if not a stock cursor
      */
     static wxStockCursor GetStockCursor( KICURSOR aCursorType );
+
+    /**
+     * Whether GetCrosshair() can show what this cursor tells the user.  Of the stock cursors only
+     * the plain pointers can be replaced by a crosshair, their pictures belong to the system.
+     */
+    static bool HasCrosshair( KICURSOR aCursorType );
+
+    /**
+     * Get a cursor that is a small crosshair, with the picture of the given cursor around it.
+     *
+     * @param aSize is the length of the arms from end to end, in the pixels of the cursor.
+     * @param aLineWidth is the width of the arms in pixels.
+     * @param aHiDPI selects the large version of the picture.
+     */
+    static WX_CURSOR_TYPE GetCrosshair( KICURSOR aCursorType, const KIGFX::COLOR4D& aColor, int aSize, int aLineWidth,
+                                        bool aHiDPI );
+
+    /**
+     * Draw the image of GetCrosshair().
+     *
+     * @param aPicture is drawn below the crosshair, with \a aHotspot on its centre; may be invalid.
+     * @param aHotspot receives the centre of the crosshair in the image.
+     */
+    static wxImage DrawCrosshair( const wxImage& aPicture, wxPoint& aHotspot, const KIGFX::COLOR4D& aColor, int aSize,
+                                  int aLineWidth );
 
 private:
     /**

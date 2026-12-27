@@ -22,6 +22,7 @@
 #include <gal/opengl/utils.h>
 #include <gal/color4d.h>
 
+#include <algorithm>
 #include <memory>
 #include <tuple>
 
@@ -130,16 +131,113 @@ void draw_fullscreen_primitive()
 // ANTIALIASING_SUPERSAMPLING
 // =========================
 
-ANTIALIASING_SUPERSAMPLING::ANTIALIASING_SUPERSAMPLING( OPENGL_COMPOSITOR* aCompositor ) :
+ANTIALIASING_SUPERSAMPLING::ANTIALIASING_SUPERSAMPLING( OPENGL_COMPOSITOR* aCompositor,
+                                                        int aFactor ) :
         compositor( aCompositor ),
-        ssaaMainBuffer( 0 ), areBuffersCreated( false ), areShadersCreated( false )
+        requestedFactor( std::clamp( aFactor, 1, 4 ) ),
+        factor( std::clamp( aFactor, 1, 4 ) ),
+        ssaaMainBuffer( 0 ), areBuffersCreated( false ), areShadersCreated( false ),
+        downsampleFactor( -1 ), downsampleTexelSize( -1 )
 {
+}
+
+
+void ANTIALIASING_SUPERSAMPLING::updateFactor()
+{
+    // Each buffer (main, overlay, temporary, supersampling) costs 4 bytes per pixel, plus the
+    // depth buffer.  Keep factors above 2 within a budget so 4K screens don't eat all of the
+    // video memory.
+    const double maxPixelsAbove2x = 64.0e6;
+
+    VECTOR2I screen = compositor->GetScreenSize();
+    GLint    maxTextureSize = 0;
+    GLint    maxRenderbufferSize = 0;
+
+    glGetIntegerv( GL_MAX_TEXTURE_SIZE, &maxTextureSize );
+    glGetIntegerv( GL_MAX_RENDERBUFFER_SIZE, &maxRenderbufferSize );
+
+    int maxSize = std::min( maxTextureSize, maxRenderbufferSize );
+
+    for( factor = requestedFactor; factor > 1; --factor )
+    {
+        VECTOR2I dims = screen * factor;
+
+        if( dims.x >= maxSize || dims.y >= maxSize )
+            continue;
+
+        if( factor > 2 && (double) dims.x * dims.y > maxPixelsAbove2x )
+            continue;
+
+        break;
+    }
+}
+
+
+void ANTIALIASING_SUPERSAMPLING::loadShaders()
+{
+    const char* vertexShader = R"SHADER(
+#version 120
+void main()
+{
+    gl_Position = ftransform();
+    gl_TexCoord[0] = gl_MultiTexCoord0;
+}
+)SHADER";
+
+    // Box filter over the factor x factor source pixels covering each screen pixel
+    const char* fragmentShader = R"SHADER(
+#version 120
+uniform sampler2D u_source;
+uniform float u_factor;
+uniform vec2 u_texelSize;
+
+void main()
+{
+    vec2 first = gl_TexCoord[0].st - 0.5 * ( u_factor - 1.0 ) * u_texelSize;
+    vec4 sum = vec4( 0.0 );
+
+    for( int y = 0; y < 4; y++ )
+    {
+        for( int x = 0; x < 4; x++ )
+        {
+            if( float( x ) < u_factor && float( y ) < u_factor )
+                sum += texture2D( u_source, first + vec2( float( x ), float( y ) ) * u_texelSize );
+        }
+    }
+
+    gl_FragColor = sum / ( u_factor * u_factor );
+}
+)SHADER";
+
+    downsampleShader = std::make_unique<SHADER>();
+
+    if( !downsampleShader->LoadShaderFromStrings( SHADER_TYPE_VERTEX, vertexShader )
+        || !downsampleShader->LoadShaderFromStrings( SHADER_TYPE_FRAGMENT, fragmentShader )
+        || !downsampleShader->Link() )
+    {
+        // Fall back to the single bilinear sample
+        downsampleShader.reset();
+        return;
+    }
+
+    GLint source = downsampleShader->AddParameter( "u_source" );
+    downsampleFactor = downsampleShader->AddParameter( "u_factor" );
+    downsampleTexelSize = downsampleShader->AddParameter( "u_texelSize" );
+
+    downsampleShader->Use();
+    downsampleShader->SetParameter( source, 0 );
+    downsampleShader->Deactivate();
+    checkGlError( "setting up supersampling downsample shader", __FILE__, __LINE__ );
 }
 
 
 bool ANTIALIASING_SUPERSAMPLING::Init()
 {
-    areShadersCreated = false;
+    if( factor > 2 && !areShadersCreated )
+    {
+        loadShaders();
+        areShadersCreated = true;
+    }
 
     if( !areBuffersCreated )
     {
@@ -156,7 +254,11 @@ bool ANTIALIASING_SUPERSAMPLING::Init()
 
 VECTOR2I ANTIALIASING_SUPERSAMPLING::GetInternalBufferSize()
 {
-    return compositor->GetScreenSize() * 2;
+    // Called by the compositor before creating any buffers
+    if( !areBuffersCreated )
+        updateFactor();
+
+    return compositor->GetScreenSize() * factor;
 }
 
 
@@ -183,7 +285,22 @@ void ANTIALIASING_SUPERSAMPLING::Present()
 
     glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE );
 
-    draw_fullscreen_primitive();
+    if( factor > 2 && downsampleShader )
+    {
+        VECTOR2I dims = GetInternalBufferSize();
+
+        downsampleShader->Use();
+        downsampleShader->SetParameter( downsampleFactor, (float) factor );
+        downsampleShader->SetParameter( downsampleTexelSize,
+                                        VECTOR2D( 1.0 / dims.x, 1.0 / dims.y ) );
+        draw_fullscreen_primitive();
+        downsampleShader->Deactivate();
+    }
+    else
+    {
+        // For 2x the bilinear sample in the middle of each 2x2 block is an exact box filter
+        draw_fullscreen_primitive();
+    }
 
     glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
 }

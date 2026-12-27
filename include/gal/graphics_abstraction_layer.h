@@ -36,6 +36,7 @@
 
 #include <gal/gal.h>
 #include <gal/color4d.h>
+#include <gal/crosshair.h>
 #include <gal/cursors.h>
 #include <gal/definitions.h>
 #include <gal/gal_display_options.h>
@@ -1329,6 +1330,15 @@ public:
     virtual bool SetNativeCursorStyle( KICURSOR aCursor, bool aHiDPI );
 
     /**
+     * Show a cursor in the native panel that need not be one of the #KICURSOR styles.
+     */
+    virtual void SetNativeCursor( const WX_CURSOR_TYPE& aCursor )
+    {
+        // The next SetNativeCursorStyle() must not take its style for the one that is shown
+        m_currentNativeCursor = KICURSOR::DEFAULT;
+    }
+
+    /**
      * Enable/disable cursor.
      *
      * @param aCursorEnabled is true if the cursor should be drawn, else false.
@@ -1353,6 +1363,19 @@ public:
     bool IsCursorEnabled() const { return m_cursorInCanvas && ( m_isCursorEnabled || m_forceDisplayCursor ); }
 
     /**
+     * Set what the next DrawCursor() draws besides the position.
+     */
+    void SetCrosshair( const CROSSHAIR& aCrosshair ) { m_crosshair = aCrosshair; }
+
+    /**
+     * @return the shape of the crosshair, which a tool can choose over the display options.
+     */
+    CROSS_HAIR_MODE GetCrosshairMode() const { return m_crosshair.mode.value_or( m_crossHairMode ); }
+
+    /// Radius of the landing dot in pixels, without its outline.
+    static constexpr int LANDING_DOT_RADIUS = 3;
+
+    /**
      * Set the cursor color.
      *
      * @param aCursorColor is the color of the cursor.
@@ -1361,6 +1384,11 @@ public:
     {
         m_cursorColor = aCursorColor;
     }
+
+    /**
+     * @return the color the crosshair is drawn in, dimmed if no tool asked for it.
+     */
+    COLOR4D GetCrosshairColor() const { return getCursorColor(); }
 
     /**
      * Draw the cursor.
@@ -1525,6 +1553,9 @@ protected:
      */
     COLOR4D getCursorColor() const;
 
+    bool isCrosshairShown() const { return IsCursorEnabled() && !m_crosshair.hidden; }
+    bool isLandingDotShown() const { return IsCursorEnabled() && m_crosshair.landingDot.has_value(); }
+
     // ---------------
     // Settings observer interface
     // ---------------
@@ -1616,6 +1647,7 @@ protected:
     COLOR4D              m_cursorColor;        ///< Cursor color
     KIGFX::CROSS_HAIR_MODE m_crossHairMode;    ///< Crosshair drawing mode
     VECTOR2D             m_cursorPosition;     ///< Current cursor position (world coordinates)
+    CROSSHAIR            m_crosshair;          ///< How the current cursor differs from the options
 
     KICURSOR             m_currentNativeCursor; ///< Current cursor
 

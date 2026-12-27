@@ -98,6 +98,7 @@ public:
     int GridFastCycle( const TOOL_EVENT& aEvent );
     int ToggleGrid( const TOOL_EVENT& aEvent );
     int ToggleGridOverrides( const TOOL_EVENT& aEvent );
+    int ToggleGridLock( const TOOL_EVENT& aEvent );
     int GridProperties( const TOOL_EVENT& aEvent );
     int GridPreset( int idx, bool aFromHotkey );
     int GridOrigin( const TOOL_EVENT& aEvent );

@@ -36,6 +36,7 @@
 #include <string>
 #include <cstdint>
 #include <shared_mutex>
+#include <vector>
 
 typedef void CURL;
 struct curl_slist;

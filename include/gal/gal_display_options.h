@@ -51,6 +51,7 @@ namespace KIGFX
         AA_NONE,
         AA_FAST,
         AA_HIGHQUALITY,
+        AA_ULTRA,           ///< Stored in settings files, keep the order
     };
 
     enum class GRID_SNAPPING

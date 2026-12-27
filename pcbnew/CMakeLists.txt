@@ -34,6 +34,7 @@ set( PCBNEW_DIALOGS
     dialogs/dialog_constraint_value_base.cpp
     dialogs/dialog_constraint_list.cpp
     dialogs/dialog_constraint_list_base.cpp
+    dialogs/dialog_change.cpp
     dialogs/dialog_filter_selection.cpp
     dialogs/dialog_filter_selection_base.cpp
     dialogs/dialog_barcode_properties.cpp
@@ -205,6 +206,7 @@ set( PCBNEW_DIALOGS
     dialogs/panel_display_options_base.cpp
     dialogs/panel_edit_options.cpp
     dialogs/panel_edit_options_base.cpp
+    dialogs/panel_plus_options.cpp
     dialogs/panel_fp_lib_table.cpp
     dialogs/panel_fp_lib_table_base.cpp
     dialogs/panel_fp_editor_color_settings.cpp
@@ -498,6 +500,7 @@ set( PCBNEW_CLASS_SRCS
     toolbars_footprint_viewer.cpp
     toolbars_footprint_wizard.cpp
     toolbars_pcb_editor.cpp
+    track_stub.cpp
     tracks_cleaner.cpp
     undo_group_state.cpp
     undo_redo.cpp
@@ -549,6 +552,14 @@ set( PCBNEW_CLASS_SRCS
     tools/pcb_group_tool.cpp
     tools/pcb_handle_key.cpp
     tools/pcb_picker_tool.cpp
+    tools/ripup_tool.cpp
+    tools/change_form.cpp
+    tools/change_parameters.cpp
+    tools/change_tool.cpp
+    tools/show_tool.cpp
+    tools/track_hit_area.cpp
+    collision_hatch.cpp
+    copper_collisions.cpp
     tools/pcb_selection.cpp
     tools/pcb_selection_conditions.cpp
     tools/pcb_selection_tool.cpp
@@ -571,6 +582,7 @@ set( PCBNEW_CLASS_SRCS
     widgets/appearance_controls_base.cpp
     widgets/footprint_wizard_properties_panel.cpp
     widgets/constraint_list_view.cpp
+    widgets/corner_shape_selector.cpp
     widgets/panel_constraints.cpp
     widgets/panel_constraints_base.cpp
     widgets/panel_footprint_chooser.cpp

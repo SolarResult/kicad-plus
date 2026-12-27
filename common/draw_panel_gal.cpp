@@ -64,8 +64,11 @@
 #include <kiplatform/touchpad.h>
 #include <kiplatform/ui.h>
 
+#include <algorithm>
 #include <atomic>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include <core/profile.h>
 
@@ -82,6 +85,126 @@
  * @ingroup trace_env_vars
  */
 [[maybe_unused]] static const wxChar traceDrawPanel[] = wxT( "KICAD_DRAW_PANEL" );
+
+/**
+ * Flag to log, once per second while the mouse moves, how fast the canvas follows it.
+ *
+ * Use "KICAD_CANVAS_TIMING" to enable.
+ *
+ * @ingroup trace_env_vars
+ */
+static const wxChar traceCanvasTiming[] = wxT( "KICAD_CANVAS_TIMING" );
+
+
+/**
+ * Collects the figures behind #traceCanvasTiming. Every canvas runs on the UI thread, so one is enough.
+ */
+class CANVAS_TIMING
+{
+    using CLOCK = std::chrono::steady_clock;
+
+    struct SERIES
+    {
+        void Add( CLOCK::duration aTime ) { m_ms.push_back( std::chrono::duration<double, std::milli>( aTime ).count() ); }
+
+        wxString Format()
+        {
+            if( m_ms.empty() )
+                return wxS( "-" );
+
+            std::sort( m_ms.begin(), m_ms.end() );
+
+            return wxString::Format( wxS( "%.2f/%.2f/%.2f" ), m_ms[m_ms.size() / 2], m_ms[m_ms.size() * 95 / 100],
+                                     m_ms.back() );
+        }
+
+        std::vector<double> m_ms;
+    };
+
+public:
+    static bool Enabled() { return wxLog::IsAllowedTraceMask( traceCanvasTiming ); }
+
+    void Motion()
+    {
+        const CLOCK::time_point now = CLOCK::now();
+
+        if( m_motions == 0 )
+            m_start = now;
+
+        m_motions++;
+        m_eventStart = now;
+
+        // The oldest motion that is not on the screen yet decides how far the picture is behind
+        if( !m_unseen )
+            m_unseen = now;
+    }
+
+    void ToolsDone() { m_tools.Add( CLOCK::now() - m_eventStart ); }
+
+    void Deferred() { m_deferred++; }
+
+    void Skipped()
+    {
+        m_skipped++;
+        m_unseen.reset();
+    }
+
+    void Painted( CLOCK::time_point aStart, bool aCursorOnly, int aBackend, int aSwapInterval, float aDisplayHz )
+    {
+        if( m_motions == 0 )
+            return;
+
+        const CLOCK::time_point now = CLOCK::now();
+
+        m_paints++;
+        m_cursorOnly += aCursorOnly ? 1 : 0;
+        m_paint.Add( now - aStart );
+
+        if( m_lastPaint )
+            m_interval.Add( now - *m_lastPaint );
+
+        m_lastPaint = now;
+
+        if( m_unseen )
+            m_latency.Add( now - *m_unseen );
+
+        m_unseen.reset();
+
+        const double seconds = std::chrono::duration<double>( now - m_start ).count();
+
+        if( seconds < 1.0 )
+            return;
+
+        wxLogTrace( traceCanvasTiming,
+                    wxS( "backend %d, swap interval %d, display %.0f Hz: %.0f motions/s, %.0f paints/s (%d of %d "
+                         "cursor only), %d nothing to paint, %d postponed; ms as median/95%%/max: motion to present %s, "
+                         "tools %s, paint %s, between paints %s" ),
+                    aBackend, aSwapInterval, aDisplayHz, m_motions / seconds, m_paints / seconds, m_cursorOnly,
+                    m_paints, m_skipped, m_deferred, m_latency.Format(), m_tools.Format(), m_paint.Format(),
+                    m_interval.Format() );
+
+        *this = CANVAS_TIMING();
+    }
+
+private:
+    CLOCK::time_point                m_start;
+    CLOCK::time_point                m_eventStart;
+    std::optional<CLOCK::time_point> m_unseen;
+    std::optional<CLOCK::time_point> m_lastPaint;
+
+    int m_motions = 0;
+    int m_paints = 0;
+    int m_cursorOnly = 0;
+    int m_skipped = 0;
+    int m_deferred = 0;
+
+    SERIES m_latency;
+    SERIES m_tools;
+    SERIES m_paint;
+    SERIES m_interval;
+};
+
+static CANVAS_TIMING s_timing;
 
 // Counts inputs to any canvas so the render thread never holds back a frame that answers one
 static std::atomic<uint64_t> s_inputSerial{ 0 };
@@ -122,8 +245,13 @@ static RHI_NATIVE_WINDOW_HANDLE GetNativeWindowHandle( wxWindow* aWindow )
 static void ApplyAntialiasingMode( KIGFX::FRAME_DRAW_DESC& aDesc,
                                    KIGFX::GAL_ANTIALIASING_MODE aMode )
 {
-    // Fast relies on the shaders' analytic edge coverage, High Quality supersamples the layer FBOs
-    aDesc.supersampleFactor = aMode == KIGFX::GAL_ANTIALIASING_MODE::AA_HIGHQUALITY ? 2u : 1u;
+    // Fast relies on the shaders' analytic edge coverage, the others supersample the layer FBOs
+    switch( aMode )
+    {
+    case KIGFX::GAL_ANTIALIASING_MODE::AA_HIGHQUALITY: aDesc.supersampleFactor = 2; break;
+    case KIGFX::GAL_ANTIALIASING_MODE::AA_ULTRA:       aDesc.supersampleFactor = 4; break;
+    default:                                           aDesc.supersampleFactor = 1; break;
+    }
 }
 
 
@@ -312,6 +440,10 @@ EDA_DRAW_PANEL_GAL::EDA_DRAW_PANEL_GAL( wxWindow* aParentWindow, wxWindowID aWin
              nullptr, this );
 
     Connect( wxEVT_SHOW, wxShowEventHandler( EDA_DRAW_PANEL_GAL::onShowEvent ), nullptr, this );
+
+    // A modifier key can change the crosshair while the mouse rests
+    Bind( wxEVT_KEY_DOWN, &EDA_DRAW_PANEL_GAL::onKeyChange, this );
+    Bind( wxEVT_KEY_UP, &EDA_DRAW_PANEL_GAL::onKeyChange, this );
 
     EDA_CURSOR_BROADCASTER::Instance().Register( this );
 }
@@ -728,9 +860,9 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
     {
         beforeRedraw();
 
-        VECTOR2D cursorPos = m_viewControls->GetCursorPosition();
+        KIGFX::CROSSHAIR crosshair = updateCrosshair();
         bool viewDirty = m_view->IsDirty();
-        bool     cursorMoved = cursorPos != m_lastCursorPosition || m_cursorVisibilityDirty;
+        bool cursorMoved = crosshair != m_lastCrosshair || m_cursorVisibilityDirty;
         bool hasPendingItemUpdates = m_view->HasPendingItemUpdates();
 
         // Skip all update work when nothing has changed since the previous frame.
@@ -738,6 +870,9 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
         // because the window content may have been invalidated by the OS.
         if( aAllowSkip && !viewDirty && !cursorMoved && !hasPendingItemUpdates )
         {
+            if( CANVAS_TIMING::Enabled() )
+                s_timing.Skipped();
+
             m_lastRepaintEnd = std::chrono::steady_clock::now();
             return true;
         }
@@ -774,11 +909,17 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
         // view targets nor the cursor position have changed.
         if( aAllowSkip && !viewDirty && !cursorMoved )
         {
+            if( CANVAS_TIMING::Enabled() )
+                s_timing.Skipped();
+
             m_lastRepaintEnd = std::chrono::steady_clock::now();
             return true;
         }
 
-        m_lastCursorPosition = cursorPos;
+        m_framePacer.FrameStarted( m_lastRepaintStart, framePeriod() );
+
+        m_lastCrosshair = crosshair;
+        m_gal->SetCrosshair( crosshair );
         m_cursorVisibilityDirty = false;
 
         // A cursor move alone reuses the cached scene and skips the view traversal and upload
@@ -802,11 +943,14 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
         if( useOverlayFastPath && m_frameMailbox && m_swapchainCtrl )
         {
             m_gal->SetCursorColor( settings->GetCursorColor() );
-            m_gal->DrawCursor( cursorPos );
+            m_gal->DrawCursor( crosshair.position );
             submitCachedScene();
             presentFrame();
 
             m_lastRepaintEnd = std::chrono::steady_clock::now();
+
+            if( CANVAS_TIMING::Enabled() )
+                s_timing.Painted( m_lastRepaintStart, true, m_backend, m_gal->GetSwapInterval(), displayRefreshRate() );
 
             m_recoveryAttempted = false;
             return true;
@@ -820,7 +964,7 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
             m_gal->SetClearColor( settings->GetBackgroundColor() );
             m_gal->SetGridColor( settings->GetGridColor() );
             m_gal->SetCursorColor( settings->GetCursorColor() );
-            m_gal->DrawCursor( cursorPos );
+            m_gal->DrawCursor( crosshair.position );
 
             if( galModern->SyncScene() )
             {
@@ -871,6 +1015,10 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
             presentFrame();
 
             m_lastRepaintEnd = std::chrono::steady_clock::now();
+
+            if( CANVAS_TIMING::Enabled() )
+                s_timing.Painted( m_lastRepaintStart, false, m_backend, m_gal->GetSwapInterval(), displayRefreshRate() );
+
             m_recoveryAttempted = false;
             return true;
         }
@@ -943,7 +1091,14 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
                 isDirty = true;
             }
 
-            m_gal->DrawCursor( cursorPos );
+            // The mouse moved on while a large board was drawn
+            if( isDirty )
+            {
+                m_lastCrosshair = updateCrosshair();
+                m_gal->SetCrosshair( m_lastCrosshair );
+            }
+
+            m_gal->DrawCursor( m_lastCrosshair.position );
 
 	    #ifdef KICAD_GAL_PROFILE
 	    latencyProbeZoomToRender.Checkpoint("do-repaint-pre-ctx-destroy");
@@ -1041,6 +1196,9 @@ bool EDA_DRAW_PANEL_GAL::DoRePaint( bool aAllowSkip )
     }
 
     m_lastRepaintEnd = std::chrono::steady_clock::now();
+
+    if( CANVAS_TIMING::Enabled() )
+        s_timing.Painted( m_lastRepaintStart, !isDirty, m_backend, m_gal->GetSwapInterval(), displayRefreshRate() );
 
 #ifdef KICAD_GAL_PROFILE
     wxLogTrace( traceGalProfile, "%s", latencyProbeZoomToRender.to_string() );
@@ -1258,37 +1416,35 @@ float EDA_DRAW_PANEL_GAL::displayRefreshRate()
 }
 
 
+std::chrono::steady_clock::duration EDA_DRAW_PANEL_GAL::framePeriod()
+{
+    return KIGFX::FRAME_PACER::Period( displayRefreshRate(), m_gal && m_gal->GetSwapInterval() != 0 );
+}
+
+
 void EDA_DRAW_PANEL_GAL::Refresh( bool aEraseBackground, const wxRect* aRect )
 {
-    auto now = std::chrono::steady_clock::now();
-    auto delta = std::chrono::duration_cast<std::chrono::milliseconds>( now - m_lastRepaintStart ).count();
-    bool galInitialized = m_gal && m_gal->IsInitialized();
+    const std::chrono::steady_clock::duration remaining = m_framePacer.Remaining( std::chrono::steady_clock::now() );
 
-    // When vsync is available the driver throttles SwapBuffers, so we only need
-    // a small guard to avoid queueing work faster than the GPU can consume it.
-    // Without vsync, cap the render rate at the monitor refresh rate so the
-    // GPU is not saturated producing frames that will never be shown.
-    int minPeriodMs = 3;
-
-    if( galInitialized && m_gal->GetSwapInterval() == 0 )
+    if( remaining <= std::chrono::steady_clock::duration::zero() )
     {
-        const float displayHz = displayRefreshRate();
-        int         refreshHz = displayHz > 0.0f ? KiROUND( displayHz ) : 60;
+        // This is the repaint the timer was waiting for
+        if( m_refreshDeferred )
+        {
+            m_refreshTimer.Stop();
+            m_refreshDeferred = false;
+        }
 
-        refreshHz += 5; // Repaint slightly faster to avoid adding latency
-
-        minPeriodMs = 1000 / refreshHz;
-    }
-
-    if( delta >= minPeriodMs )
-    {
         if( !DoRePaint() && IsShownOnScreen() )
             RequestRefresh();
     }
     else if( !m_refreshTimer.IsRunning() )
     {
+        if( CANVAS_TIMING::Enabled() )
+            s_timing.Deferred();
+
         m_refreshDeferred = true;
-        m_refreshTimer.StartOnce( static_cast<int>( minPeriodMs - delta ) );
+        m_refreshTimer.StartOnce( static_cast<int>( std::chrono::ceil<std::chrono::milliseconds>( remaining ).count() ) );
     }
 }
 
@@ -1708,6 +1864,7 @@ bool EDA_DRAW_PANEL_GAL::SwitchBackend( GAL_TYPE aGalType )
     m_gal->SetGridVisibility( grid_visibility );
 
     // Make sure the cursor is set on the new canvas
+    m_nativeCrosshair = false;
     SetCurrentCursor( KICURSOR::ARROW );
 
     if( m_painter )
@@ -1809,6 +1966,11 @@ void EDA_DRAW_PANEL_GAL::OnEvent( wxEvent& aEvent )
     if( aEvent.GetEventType() != KIGFX::WX_VIEW_CONTROLS::EVT_REFRESH_MOUSE )
         NoteInput();
 
+    const bool timed = aEvent.GetEventType() == wxEVT_MOTION && CANVAS_TIMING::Enabled();
+
+    if( timed )
+        s_timing.Motion();
+
     bool shouldSetFocus = m_lostFocus && m_stealsFocus
                           && !KIUI::IsInputControlFocused()                // Don't steal from input controls
                           && !KIUI::IsModalDialogFocused()                 // Don't steal from dialogs
@@ -1821,6 +1983,9 @@ void EDA_DRAW_PANEL_GAL::OnEvent( wxEvent& aEvent )
         aEvent.Skip();
     else
         m_eventDispatcher->DispatchWxEvent( aEvent );
+
+    if( timed )
+        s_timing.ToolsDone();
 
     Refresh();
 }
@@ -1916,6 +2081,15 @@ void EDA_DRAW_PANEL_GAL::SetCurrentCursor( KICURSOR aCursor )
     if( !m_gal )
         return;
 
+    m_currentCursor = aCursor;
+
+    // Not back to the plain cursor first, tools set theirs again for every event
+    if( m_nativeCrosshair && CURSOR_STORE::HasCrosshair( aCursor ) )
+    {
+        setNativeCrosshair( true );
+        return;
+    }
+
     DPI_SCALING_COMMON dpi( nullptr, m_parent );
 
     bool hidpi = false;
@@ -1927,6 +2101,7 @@ void EDA_DRAW_PANEL_GAL::SetCurrentCursor( KICURSOR aCursor )
     hidpi = dpi.GetContentScaleFactor() >= 2.0;
 #endif
 
+    m_nativeCrosshair = false;
     m_gal->SetNativeCursorStyle( aCursor, hidpi );
 
     // The RHI canvas draws into the panel itself, and a new canvas window inherits the panel's cursor
@@ -1935,6 +2110,104 @@ void EDA_DRAW_PANEL_GAL::SetCurrentCursor( KICURSOR aCursor )
 #else
     SetCursor( CURSOR_STORE::GetCursor( aCursor, hidpi ) );
 #endif
+}
+
+
+KIGFX::CROSSHAIR EDA_DRAW_PANEL_GAL::updateCrosshair()
+{
+    const KIGFX::CROSSHAIR_STYLE style = crosshairStyle();
+    KIGFX::CROSSHAIR             crosshair;
+
+    crosshair.position = m_viewControls->GetCursorPosition();
+    crosshair.mode = style.mode;
+    crosshair.hidden = style.hidden;
+
+    bool native = false;
+
+    if( style.free )
+    {
+        if( style.landingDot )
+            crosshair.landingDot = crosshair.position;
+
+        crosshair.position = m_viewControls->GetFreeCursorPosition();
+
+        if( style.system && !style.hidden
+            && style.mode.value_or( m_options.GetCursorMode() ) == KIGFX::CROSS_HAIR_MODE::SMALL_CROSS
+            && ( m_viewControls->IsCursorShown() || m_options.m_forceDisplayCursor )
+            && CURSOR_STORE::HasCrosshair( m_currentCursor ) )
+        {
+            // The keyboard and other editors can put the crosshair where the mouse is not
+            const VECTOR2D offset = m_view->ToScreen( crosshair.position ) - m_viewControls->GetMousePosition( false );
+            native = std::abs( offset.x ) < 2.0 && std::abs( offset.y ) < 2.0;
+        }
+    }
+
+    setNativeCrosshair( native );
+
+    if( native )
+    {
+        // Nothing to draw, so a mouse move by itself needs no frame at all
+        crosshair.hidden = true;
+        crosshair.position = VECTOR2D();
+    }
+
+    return crosshair;
+}
+
+
+void EDA_DRAW_PANEL_GAL::setNativeCrosshair( bool aShow )
+{
+    if( !aShow )
+    {
+        if( m_nativeCrosshair )
+        {
+            m_nativeCrosshair = false;
+            SetCurrentCursor( m_currentCursor );
+        }
+
+        return;
+    }
+
+    double scale = 1.0;
+
+    // A bitmap cursor has physical pixels on MSW, elsewhere the toolkit scales it with the window
+#ifdef __WXMSW__
+    scale = DPI_SCALING_COMMON( nullptr, m_parent ).GetContentScaleFactor();
+#endif
+
+    const KIGFX::COLOR4D color = m_gal->GetCrosshairColor();
+
+    if( m_nativeCrosshair && m_nativeCrosshairCursor == m_currentCursor && m_nativeCrosshairColor == color
+        && m_nativeCrosshairScale == scale )
+    {
+        return;
+    }
+
+    m_nativeCrosshair = true;
+    m_nativeCrosshairCursor = m_currentCursor;
+    m_nativeCrosshairColor = color;
+    m_nativeCrosshairScale = scale;
+
+    // As long as the crosshair the canvas draws, which takes over while it is on the grid
+    const WX_CURSOR_TYPE cursor = CURSOR_STORE::GetCrosshair( m_currentCursor, color, 80,
+                                                              std::max( 1, KiROUND( scale ) ), scale >= 2.0 );
+
+    m_gal->SetNativeCursor( cursor );
+
+#if wxCHECK_VERSION( 3, 3, 0 )
+    SetCursorBundle( cursor );
+#else
+    SetCursor( cursor );
+#endif
+}
+
+
+void EDA_DRAW_PANEL_GAL::onKeyChange( wxKeyEvent& aEvent )
+{
+    if( aEvent.GetKeyCode() == WXK_SHIFT )
+        Refresh();
+
+    aEvent.Skip();
 }
 
 

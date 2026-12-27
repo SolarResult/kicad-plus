@@ -262,6 +262,14 @@ public:
     virtual VECTOR2D GetCursorPosition( bool aEnableSnapping ) const = 0;
 
     /**
+     * Return where the mouse or the keyboard put the cursor: neither snapped nor forced, and
+     * including mouse movement whose event is still waiting.
+     *
+     * @return The position in world coordinates.
+     */
+    virtual VECTOR2D GetFreeCursorPosition() const { return GetRawCursorPosition( false ); }
+
+    /**
      * Place the cursor immediately at a given point. Mouse movement is ignored.
      *
      * @note The position is clamped if outside of coordinates representation limits.

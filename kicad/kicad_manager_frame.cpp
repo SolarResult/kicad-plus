@@ -92,7 +92,7 @@
 #include <wx/textfile.h>
 #include <algorithm>
 #include <atomic>
-#include <update_manager.h>
+#include <plus_updater.h>
 #include <jobs/jobset.h>
 #include <widgets/wx_aui_art_providers.h>
 
@@ -415,7 +415,7 @@ KICAD_MANAGER_FRAME::~KICAD_MANAGER_FRAME()
 
     // Stop update manager before tearing down the AUI framework.  Its task can call CallAfter
     // on this frame, so it must complete before we uninitialize AUI or destroy child windows
-    m_updateManager.reset();
+    m_updater.reset();
 
     delete m_actions;
     delete m_toolManager;
@@ -1583,7 +1583,14 @@ void KICAD_MANAGER_FRAME::OnIdle( wxIdleEvent& aEvent )
      * with a "busy" progress reporter
      */
     if( !m_openSavedWindows )
+    {
+#ifdef KICAD_UPDATE_CHECK
+        // Without a project there are no windows to open, so the check below is never reached
+        if( !m_active_project && !m_updater && !m_isClosing && kicadSettings()->m_KiCadUpdateCheck )
+            CheckForUpdates( false );
+#endif
         return;
+    }
 
     m_openSavedWindows = false;
 
@@ -1660,15 +1667,21 @@ void KICAD_MANAGER_FRAME::OnIdle( wxIdleEvent& aEvent )
     }
 
 #ifdef KICAD_UPDATE_CHECK
-    if( !m_updateManager && settings->m_KiCadUpdateCheck )
-    {
-        m_updateManager = std::make_unique<UPDATE_MANAGER>();
-        m_updateManager->CheckForUpdate( this );
-    }
+    if( !m_updater && settings->m_KiCadUpdateCheck )
+        CheckForUpdates( false );
 #endif
 
     // This little diddy is needed to get the window put into the Mac dock icon's context menu.
     Raise();
+}
+
+
+void KICAD_MANAGER_FRAME::CheckForUpdates( bool aAsked )
+{
+    if( !m_updater )
+        m_updater = std::make_unique<PLUS_UPDATER>( this );
+
+    m_updater->Check( aAsked );
 }
 
 

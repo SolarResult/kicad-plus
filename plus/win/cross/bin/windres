@@ -1,0 +1,2 @@
+#!/bin/sh
+exec llvm-windres --target=x86_64-w64-mingw32 -I/clang64/include "$@"

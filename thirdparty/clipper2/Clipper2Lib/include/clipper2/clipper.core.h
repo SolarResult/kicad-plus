@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <iterator>
 #include <numeric>
+#include <iterator>
 #include <cmath>
 
 // Fusing a * b + c into one rounding moves values that are then rounded to integers, so the

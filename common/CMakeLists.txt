@@ -281,6 +281,8 @@ set( KICOMMON_SRCS
     widgets/kistatusbar.cpp
     widgets/kistatusbar_popup.cpp
     widgets/mdw_change_orders.cpp
+    widgets/new_setting_dot.cpp
+    plus_update.cpp
     widgets/number_badge.cpp
     widgets/progress_reporter_base.cpp
     widgets/report_severity.cpp
@@ -963,9 +965,9 @@ set( PLOTTERS_CONTROL_SRCS
     )
 
 
-if( MINGW )
+if( MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" )
     set( extra_file ${CMAKE_SOURCE_DIR}/common/streamwrapper.cpp )
-endif( MINGW )
+endif()
 
 set( COMMON_IO_SRCS
 
@@ -1405,6 +1407,7 @@ set( PCB_COMMON_SRCS
     ${CMAKE_SOURCE_DIR}/pcbnew/netlist_reader/legacy_netlist_reader.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/netlist_reader/netlist_reader.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/pcb_draw_panel_gal.cpp
+    ${CMAKE_SOURCE_DIR}/pcbnew/plus_crosshair.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/netlist_reader/pcb_netlist.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/pcb_origin_transforms.cpp
     ${CMAKE_SOURCE_DIR}/pcbnew/pcb_painter.cpp
@@ -1620,3 +1623,8 @@ make_lexer_export(
 # to build it, first enable #define STAND_ALONE at top of dsnlexer.cpp
 add_executable( dsntest EXCLUDE_FROM_ALL dsnlexer.cpp )
 target_link_libraries( dsntest common ${wxWidgets_LIBRARIES} rt )
+
+if( KICAD_UPDATE_CHECK )
+    set_property( SOURCE dialogs/panel_packages_and_updates.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS KICAD_UPDATE_CHECK )
+endif()

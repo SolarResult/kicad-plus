@@ -2915,6 +2915,49 @@ TOOL_ACTION PCB_ACTIONS::unrouteSegment( TOOL_ACTION_ARGS()
         .Tooltip( _( "Unroutes segment to the nearest segment." ) )
         .Icon( BITMAPS::general_deletions ) );
 
+TOOL_ACTION PCB_ACTIONS::ripupTool( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.RipupTool.ripupTool" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Ripup" ) )
+        .Tooltip( _( "Rip up tracks step by step: segment, to junction, to pad, whole net. Also works on airwires. "
+                     "Right-click the toolbar button for options." ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::tool_ripup )
+        .Flags( AF_ACTIVATE ) );
+
+TOOL_ACTION PCB_ACTIONS::ripupThroughVias( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.RipupTool.throughVias" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Rip Up Through Vias" ) )
+        .Tooltip( _( "When ripping up to the next junction, remove and pass vias that only move a track to "
+                     "another layer" ) ) );
+
+TOOL_ACTION PCB_ACTIONS::changeTool( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.ChangeTool.changeTool" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Change" ) )
+        .Tooltip( _( "Tick parameters and choose their values in a dialog, then click items to apply them" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::tool_change )
+        .Flags( AF_ACTIVATE ) );
+
+TOOL_ACTION PCB_ACTIONS::showTool( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.ShowTool.showTool" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Show" ) )
+        .Tooltip( _( "Highlight a net with its airwires by clicking or by name" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::tool_show )
+        .Flags( AF_ACTIVATE ) );
+
+TOOL_ACTION PCB_ACTIONS::showByName( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.ShowTool.showByName" )
+        .Scope( AS_CONTEXT )
+        .DefaultHotkey( 'N' )
+        .FriendlyName( _( "Show by Name..." ) )
+        .Tooltip( _( "Highlight nets and components by typing their names" ) )
+        .Icon( BITMAPS::find ) );
+
 TOOL_ACTION PCB_ACTIONS::syncSelection( TOOL_ACTION_ARGS()
         .Name( "pcbnew.InteractiveSelection.SyncSelection" )
         .Scope( AS_GLOBAL ) );
@@ -3133,6 +3176,8 @@ TOOL_ACTION PCB_ACTIONS::routerHighlightMode( TOOL_ACTION_ARGS()
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Router Highlight Mode" ) )
         .Tooltip( _( "Switch router to highlight mode" ) )
+        .Icon( BITMAPS::router_mode_highlight )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Flags( AF_NONE )
         .Parameter( PNS::RM_MarkObstacles ) );
 
@@ -3141,6 +3186,8 @@ TOOL_ACTION PCB_ACTIONS::routerShoveMode( TOOL_ACTION_ARGS()
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Router Shove Mode" ) )
         .Tooltip( _( "Switch router to shove mode" ) )
+        .Icon( BITMAPS::router_mode_shove )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Flags( AF_NONE )
         .Parameter( PNS::RM_Shove ) );
 
@@ -3149,6 +3196,8 @@ TOOL_ACTION PCB_ACTIONS::routerWalkaroundMode( TOOL_ACTION_ARGS()
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Router Walkaround Mode" ) )
         .Tooltip( _( "Switch router to walkaround mode" ) )
+        .Icon( BITMAPS::router_mode_walkaround )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Flags( AF_NONE )
         .Parameter( PNS::RM_Walkaround ) );
 
@@ -3157,6 +3206,114 @@ TOOL_ACTION PCB_ACTIONS::cycleRouterMode( TOOL_ACTION_ARGS()
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Cycle Router Mode" ) )
         .Tooltip( _( "Cycle router to the next mode" ) ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCornerAutomatic( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.CornerAutomatic" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: Automatic" ) )
+        .Tooltip( _( "The router chooses the order of the two parts" ) )
+        .Icon( BITMAPS::router_corner_automatic )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_AUTOMATIC ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner45Straight( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner45Straight" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 45 Degrees, Straight First" ) )
+        .Tooltip( _( "Always the straight part first" ) )
+        .Icon( BITMAPS::router_corner_45_straight )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_45_STRAIGHT_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner45Diagonal( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner45Diagonal" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 45 Degrees, Diagonal First" ) )
+        .Tooltip( _( "Always the diagonal part first" ) )
+        .Icon( BITMAPS::router_corner_45_diagonal )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_45_DIAGONAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner45StraightRounded( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner45StraightRounded" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 45 Degrees Rounded, Straight First" ) )
+        .Tooltip( _( "Always the straight part first, with a rounded corner" ) )
+        .Icon( BITMAPS::router_corner_45_straight_rounded )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_45_ROUNDED_STRAIGHT_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner45DiagonalRounded( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner45DiagonalRounded" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 45 Degrees Rounded, Diagonal First" ) )
+        .Tooltip( _( "Always the diagonal part first, with a rounded corner" ) )
+        .Icon( BITMAPS::router_corner_45_diagonal_rounded )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_45_ROUNDED_DIAGONAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner90Horizontal( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner90Horizontal" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 90 Degrees, Horizontal First" ) )
+        .Tooltip( _( "Always the horizontal part first" ) )
+        .Icon( BITMAPS::router_corner_90_horizontal )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_90_HORIZONTAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner90Vertical( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner90Vertical" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 90 Degrees, Vertical First" ) )
+        .Tooltip( _( "Always the vertical part first" ) )
+        .Icon( BITMAPS::router_corner_90_vertical )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_90_VERTICAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner90HorizontalRounded( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner90HorizontalRounded" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 90 Degrees Rounded, Horizontal First" ) )
+        .Tooltip( _( "Always the horizontal part first, with a rounded corner" ) )
+        .Icon( BITMAPS::router_corner_90_horizontal_rounded )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_90_ROUNDED_HORIZONTAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCorner90VerticalRounded( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.Corner90VerticalRounded" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: 90 Degrees Rounded, Vertical First" ) )
+        .Tooltip( _( "Always the vertical part first, with a rounded corner" ) )
+        .Icon( BITMAPS::router_corner_90_vertical_rounded )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_90_ROUNDED_VERTICAL_FIRST ) );
+
+TOOL_ACTION PCB_ACTIONS::routerCornerFreeAngle( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.CornerFreeAngle" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Track Corners: Free Angle" ) )
+        .Tooltip( _( "A single straight track at any angle" ) )
+        .Icon( BITMAPS::router_corner_free_angle )
+        .Flags( AF_NONE )
+        .Parameter( PNS::CS_FREE_ANGLE ) );
+
+const std::vector<const TOOL_ACTION*>& PCB_ACTIONS::CornerShapes()
+{
+    static const std::vector<const TOOL_ACTION*> actions = {
+        &routerCornerAutomatic,
+        &routerCorner45Straight,
+        &routerCorner45Diagonal,
+        &routerCorner45StraightRounded,
+        &routerCorner45DiagonalRounded,
+        &routerCorner90Horizontal,
+        &routerCorner90Vertical,
+        &routerCorner90HorizontalRounded,
+        &routerCorner90VerticalRounded,
+        &routerCornerFreeAngle,
+    };
+
+    return actions;
+}
 
 TOOL_ACTION PCB_ACTIONS::selectLayerPair( TOOL_ACTION_ARGS()
         .Name( "pcbnew.InteractiveRouter.SelectLayerPair" )

@@ -337,6 +337,7 @@ set( BMAPS_MID
     grid_select
     grid_select_axis
     grid_override
+    grid_lock
     grid
     group
     group_enter
@@ -505,12 +506,25 @@ set( BMAPS_MID
     rescue
     restore_from_file
     right
+    router_corner_45_diagonal
+    router_corner_45_diagonal_rounded
+    router_corner_45_straight
+    router_corner_45_straight_rounded
+    router_corner_90_horizontal
+    router_corner_90_horizontal_rounded
+    router_corner_90_vertical
+    router_corner_90_vertical_rounded
+    router_corner_automatic
+    router_corner_free_angle
     router_len_tuner
     router_len_tuner_setup
     router_len_tuner_amplitude_decr
     router_len_tuner_amplitude_incr
     router_len_tuner_dist_decr
     router_len_tuner_dist_incr
+    router_mode_highlight
+    router_mode_shove
+    router_mode_walkaround
     rotate_ccw
     rotate_cw
     rotate_ccw_x
@@ -583,7 +597,10 @@ set( BMAPS_MID
     text_sketch
     thermal_spokes
     three_d
+    tool_change
     tool_ratsnest
+    tool_ripup
+    tool_show
     tools
     trash
     undo

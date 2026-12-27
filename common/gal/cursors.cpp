@@ -106,6 +106,14 @@
 #include <wx/debug.h>
 #include <wx/bmpbndl.h>
 
+#ifdef __WXMSW__
+#include <wx/msw/wrapwin.h>
+#endif
+
+#include <algorithm>
+#include <map>
+#include <tuple>
+
 
 static const std::map<KICURSOR, std::vector<CURSOR_STORE::CURSOR_DEF>> cursors_defs = {
     {
@@ -456,4 +464,202 @@ wxStockCursor CURSOR_STORE::GetStockCursor( KICURSOR aCursorType )
         stockCursor = wxCURSOR_MAX;
 
     return stockCursor;
+}
+
+
+/* static */
+bool CURSOR_STORE::HasCrosshair( KICURSOR aCursorType )
+{
+    switch( aCursorType )
+    {
+    case KICURSOR::DEFAULT:
+    case KICURSOR::ARROW:
+    case KICURSOR::BULLSEYE: return true;
+    default:                 return cursors_defs.contains( aCursorType );
+    }
+}
+
+
+/* static */
+wxImage CURSOR_STORE::DrawCrosshair( const wxImage& aPicture, wxPoint& aHotspot, const KIGFX::COLOR4D& aColor,
+                                     int aSize, int aLineWidth )
+{
+    const int outline = 1;
+    const int arm = aSize / 2;
+    const int before = ( aLineWidth - 1 ) / 2; // pixels of the line above and left of the centre
+    const int after = aLineWidth / 2;         // and below and right of it
+
+    wxPoint centre( arm + outline, arm + outline );
+    wxSize  size( 2 * centre.x + 1, 2 * centre.y + 1 );
+
+    if( aPicture.IsOk() )
+    {
+        centre.x = std::max( centre.x, aHotspot.x );
+        centre.y = std::max( centre.y, aHotspot.y );
+        size.x = centre.x + std::max( arm + outline + 1, aPicture.GetWidth() - aHotspot.x );
+        size.y = centre.y + std::max( arm + outline + 1, aPicture.GetHeight() - aHotspot.y );
+    }
+
+    wxImage image( size );
+    image.InitAlpha();
+    std::fill_n( image.GetAlpha(), size.x * size.y, wxIMAGE_ALPHA_TRANSPARENT );
+
+    if( aPicture.IsOk() )
+    {
+        const wxPoint origin = centre - aHotspot;
+
+        for( int y = 0; y < aPicture.GetHeight(); ++y )
+        {
+            for( int x = 0; x < aPicture.GetWidth(); ++x )
+            {
+                if( aPicture.IsTransparent( x, y, 1 ) )
+                    continue;
+
+                image.SetRGB( origin.x + x, origin.y + y, aPicture.GetRed( x, y ), aPicture.GetGreen( x, y ),
+                              aPicture.GetBlue( x, y ) );
+                image.SetAlpha( origin.x + x, origin.y + y,
+                                aPicture.HasAlpha() ? aPicture.GetAlpha( x, y ) : wxIMAGE_ALPHA_OPAQUE );
+            }
+        }
+    }
+
+    auto fill = [&]( int aLeft, int aTop, int aRight, int aBottom, const KIGFX::COLOR4D& aFill )
+    {
+        for( int y = std::max( centre.y + aTop, 0 ); y <= std::min( centre.y + aBottom, size.y - 1 ); ++y )
+        {
+            for( int x = std::max( centre.x + aLeft, 0 ); x <= std::min( centre.x + aRight, size.x - 1 ); ++x )
+            {
+                image.SetRGB( x, y, static_cast<unsigned char>( aFill.r * 255 ),
+                              static_cast<unsigned char>( aFill.g * 255 ),
+                              static_cast<unsigned char>( aFill.b * 255 ) );
+                image.SetAlpha( x, y, static_cast<unsigned char>( aFill.a * 255 ) );
+            }
+        }
+    };
+
+    // A cursor cannot invert what is below it, so an outline makes it visible on its own colour
+    const KIGFX::COLOR4D contrast =
+            ( aColor.GetBrightness() > 0.5 ? KIGFX::COLOR4D( 0, 0, 0, 1 ) : KIGFX::COLOR4D( 1, 1, 1, 1 ) )
+                    .WithAlpha( aColor.a * 0.6 );
+
+    fill( -arm - outline, -before - outline, arm + outline, after + outline, contrast );
+    fill( -before - outline, -arm - outline, after + outline, arm + outline, contrast );
+    fill( -arm, -before, arm, after, aColor );
+    fill( -before, -arm, after, arm, aColor );
+
+    aHotspot = centre;
+    return image;
+}
+
+
+#ifdef __WXMSW__
+/// A cursor with the pixels of \a aImage. wxCursor scales an image to the size of the system cursors.
+static HCURSOR createCursor( const wxImage& aImage, const wxPoint& aHotspot )
+{
+    const int width = aImage.GetWidth();
+    const int height = aImage.GetHeight();
+
+    BITMAPV5HEADER header = {};
+    header.bV5Size = sizeof( header );
+    header.bV5Width = width;
+    header.bV5Height = -height; // top row first
+    header.bV5Planes = 1;
+    header.bV5BitCount = 32;
+    header.bV5Compression = BI_BITFIELDS;
+    header.bV5RedMask = 0x00FF0000;
+    header.bV5GreenMask = 0x0000FF00;
+    header.bV5BlueMask = 0x000000FF;
+    header.bV5AlphaMask = 0xFF000000;
+
+    void*   bits = nullptr;
+    HDC     screen = ::GetDC( nullptr );
+    HBITMAP colour = ::CreateDIBSection( screen, reinterpret_cast<BITMAPINFO*>( &header ), DIB_RGB_COLORS, &bits,
+                                         nullptr, 0 );
+    ::ReleaseDC( nullptr, screen );
+
+    HBITMAP mask = ::CreateBitmap( width, height, 1, 1, nullptr );
+    HCURSOR cursor = nullptr;
+
+    if( colour && mask )
+    {
+        DWORD* pixel = static_cast<DWORD*>( bits );
+
+        for( int y = 0; y < height; ++y )
+        {
+            for( int x = 0; x < width; ++x )
+            {
+                *pixel++ = static_cast<DWORD>( aImage.GetAlpha( x, y ) ) << 24
+                           | static_cast<DWORD>( aImage.GetRed( x, y ) ) << 16
+                           | static_cast<DWORD>( aImage.GetGreen( x, y ) ) << 8
+                           | static_cast<DWORD>( aImage.GetBlue( x, y ) );
+            }
+        }
+
+        ICONINFO info = {};
+        info.fIcon = FALSE;
+        info.xHotspot = aHotspot.x;
+        info.yHotspot = aHotspot.y;
+        info.hbmMask = mask;
+        info.hbmColor = colour;
+
+        cursor = ::CreateIconIndirect( &info );
+    }
+
+    if( colour )
+        ::DeleteObject( colour );
+
+    if( mask )
+        ::DeleteObject( mask );
+
+    return cursor;
+}
+#endif
+
+
+/* static */
+WX_CURSOR_TYPE CURSOR_STORE::GetCrosshair( KICURSOR aCursorType, const KIGFX::COLOR4D& aColor, int aSize,
+                                           int aLineWidth, bool aHiDPI )
+{
+#ifdef __WXMSW__
+    // wxCursor does not delete a handle it is given, so every one is made once and kept
+    static std::map<std::tuple<KICURSOR, wxUint32, int, int, bool>, HCURSOR> handles;
+
+    HCURSOR& handle = handles[{ aCursorType, aColor.ToColour().GetRGBA(), aSize, aLineWidth, aHiDPI }];
+
+    if( handle )
+    {
+        wxCursor cursor;
+        cursor.SetHCURSOR( reinterpret_cast<WXHCURSOR>( handle ) );
+        return WX_CURSOR_TYPE( cursor );
+    }
+#endif
+
+    wxImage picture;
+    wxPoint hotspot;
+
+    if( auto it = cursors_defs.find( aCursorType ); it != cursors_defs.end() )
+    {
+        const CURSOR_DEF& def = aHiDPI ? it->second.back() : it->second.front();
+
+        picture = wxImage( def.m_xpm );
+        hotspot = def.m_hotspot;
+    }
+
+    wxImage image = DrawCrosshair( picture, hotspot, aColor, aSize, aLineWidth );
+
+#ifdef __WXMSW__
+    wxCursor cursor;
+
+    handle = createCursor( image, hotspot );
+
+    if( handle )
+        cursor.SetHCURSOR( reinterpret_cast<WXHCURSOR>( handle ) );
+
+    return WX_CURSOR_TYPE( cursor );
+#else
+    image.SetOption( wxIMAGE_OPTION_CUR_HOTSPOT_X, hotspot.x );
+    image.SetOption( wxIMAGE_OPTION_CUR_HOTSPOT_Y, hotspot.y );
+
+    return WX_CURSOR_TYPE( wxCursor( image ) );
+#endif
 }

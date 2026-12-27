@@ -97,6 +97,20 @@ public:
     static void DoSetGridOrigin( KIGFX::VIEW* aView, PCB_BASE_FRAME* aFrame,
                                  EDA_ITEM* originViewItem, const VECTOR2D& aPoint );
 
+    /**
+     * Decide if an undo or redo step of a grid origin change must leave the origin alone.
+     *
+     * A locked grid must not move, not even through undo.  Refusing the undo would block all older
+     * undo steps, so the step is consumed without being applied and its image is flagged.  The
+     * opposite step (redo after undo, or undo after redo) then has nothing to revert, and is
+     * skipped too, whether or not the grid is still locked by then.  This way the undo and redo
+     * lists always describe origins that really existed.
+     *
+     * @param aImage is the undo image which holds the other origin.
+     * @return true if the origin must not be changed.
+     */
+    static bool SkipGridOriginUndo( EDA_ITEM* aImage, bool aGridLocked );
+
     int Undo( const TOOL_EVENT& aEvent );
     int Redo( const TOOL_EVENT& aEvent );
 

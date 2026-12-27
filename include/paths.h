@@ -34,7 +34,10 @@
 
 
 // lowercase or pretty case depending on platform
-#if defined( __WXMAC__ ) || defined( __WXMSW__ )
+#if defined( __WXMSW__ )
+// Own folder under Documents and %LOCALAPPDATA%, so a normal KiCad can be installed next to this one
+#define KICAD_PATH_STR wxT( "KiCad Plus" )
+#elif defined( __WXMAC__ )
 #define KICAD_PATH_STR wxT( "KiCad" )
 #else
 #define KICAD_PATH_STR  wxT( "kicad" )

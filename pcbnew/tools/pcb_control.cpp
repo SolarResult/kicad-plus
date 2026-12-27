@@ -767,6 +767,13 @@ int PCB_CONTROL::GridPlaceOrigin( const TOOL_EVENT& aEvent )
 {
     VECTOR2D* origin = aEvent.Parameter<VECTOR2D*>();
 
+    if( m_frame->IsGridLocked() )
+    {
+        m_frame->ShowGridLockedMsg();
+        delete origin;
+        return 0;
+    }
+
     if( origin )
     {
         // We can't undo the other grid dialog settings, so no sense undoing just the origin
@@ -792,6 +799,13 @@ int PCB_CONTROL::GridPlaceOrigin( const TOOL_EVENT& aEvent )
         picker->SetClickHandler(
                 [this]( const VECTOR2D& pt ) -> bool
                 {
+                    // The grid may have been locked after this tool was started
+                    if( m_frame->IsGridLocked() )
+                    {
+                        m_frame->ShowGridLockedMsg();
+                        return false;
+                    }
+
                     m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
                     DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), pt );
                     return false;   // drill origin is a one-shot; don't continue with tool
@@ -804,8 +818,32 @@ int PCB_CONTROL::GridPlaceOrigin( const TOOL_EVENT& aEvent )
 }
 
 
+bool PCB_CONTROL::SkipGridOriginUndo( EDA_ITEM* aImage, bool aGridLocked )
+{
+    if( aImage->HasFlag( SKIP_STRUCT ) )
+    {
+        aImage->ClearFlags( SKIP_STRUCT );
+        return true;
+    }
+
+    if( aGridLocked )
+    {
+        aImage->SetFlags( SKIP_STRUCT );
+        return true;
+    }
+
+    return false;
+}
+
+
 int PCB_CONTROL::GridResetOrigin( const TOOL_EVENT& aEvent )
 {
+    if( m_frame->IsGridLocked() )
+    {
+        m_frame->ShowGridLockedMsg();
+        return 0;
+    }
+
     m_frame->SaveCopyInUndoList( m_gridOrigin.get(), UNDO_REDO::GRIDORIGIN );
     DoSetGridOrigin( getView(), m_frame, m_gridOrigin.get(), VECTOR2D( 0, 0 ) );
     return 0;

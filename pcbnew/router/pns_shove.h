@@ -101,6 +101,22 @@ public:
     bool AddLockedSpringbackNode( NODE* aNode );
     void UnlockSpringbackNode( NODE* aNode );
     bool RewindSpringbackTo( NODE* aNode );
+
+    /**
+     * Drop everything that was shoved since the last fixed (locked) state.  If nothing has been
+     * fixed yet, go back to the root.
+     */
+    void RewindToLastFixedNode();
+
+    /**
+     * Go back to a state which was itself fixed (or to the root), and keep it as the current state.
+     *
+     * RewindSpringbackTo() drops \a aNode as well, which is right for a temporary shove state but
+     * loses the tracks that were fixed in \a aNode.
+     *
+     * @return false if \a aNode is not the root or a fixed state, in which case nothing is changed.
+     */
+    bool RewindSpringbackToFixed( NODE* aNode );
     bool RewindToLastLockedNode();
     void DisablePostShoveOptimizations( int aMask );
     void SetSpringbackDoNotTouchNode( const NODE *aNode );

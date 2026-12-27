@@ -62,6 +62,7 @@ void CAIRO_COMPOSITOR::SetAntialiasingMode( GAL_ANTIALIASING_MODE aMode )
     {
     case GAL_ANTIALIASING_MODE::AA_FAST: m_currentAntialiasingMode = CAIRO_ANTIALIAS_FAST; break;
     case GAL_ANTIALIASING_MODE::AA_HIGHQUALITY: m_currentAntialiasingMode = CAIRO_ANTIALIAS_GOOD; break;
+    case GAL_ANTIALIASING_MODE::AA_ULTRA: m_currentAntialiasingMode = CAIRO_ANTIALIAS_BEST; break;
     default: m_currentAntialiasingMode = CAIRO_ANTIALIAS_NONE;
     }
 

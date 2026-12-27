@@ -222,6 +222,18 @@ public:
     bool         IsGridOverridden();
     virtual void SetGridOverrides( bool aOverride );
 
+    /**
+     * When the grid is locked neither the current grid nor the grid origin can be changed, and
+     * grid overrides are ignored.
+     */
+    bool IsGridLocked();
+    void SetGridLocked( bool aLocked );
+
+    /// Tell the user that an action was refused because the grid is locked.
+    void ShowGridLockedMsg();
+
+    void HandleDisabledHotkey( const TOOL_ACTION& aAction ) override;
+
     virtual COLOR4D GetGridColor() { return m_gridColor; }
     virtual void SetGridColor( const COLOR4D& aColor ) { m_gridColor = aColor; }
 

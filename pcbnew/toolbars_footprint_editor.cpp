@@ -95,6 +95,7 @@ std::optional<TOOLBAR_CONFIGURATION> FOOTPRINT_EDIT_TOOLBAR_SETTINGS::DefaultToo
                           return menu;
                       } )
               .AppendAction( ACTIONS::toggleGridOverrides )
+              .AppendAction( ACTIONS::toggleGridLock )
               .AppendAction( PCB_ACTIONS::togglePolarCoords )
               .AppendGroup( TOOLBAR_GROUP_CONFIG( _( "Units" ) )
                             .AddAction( ACTIONS::millimetersUnits )

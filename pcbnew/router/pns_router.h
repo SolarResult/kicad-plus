@@ -221,7 +221,27 @@ public:
     void ToggleViaPlacement();
     void SetOrthoMode( bool aEnable );
 
+    /**
+     * Switch to the next bend shape.  Free angle is part of the cycle if the current routing mode
+     * supports it.
+     */
     void ToggleCornerMode();
+
+    /**
+     * What a right click does: switch to the other order of the present track, or go on to the next
+     * type of corner if that was already offered.
+     */
+    void NextCornerShape( bool aOnlyFlip );
+
+    /**
+     * Leave dead ends of existing tracks where they are when a route is finished, because the caller
+     * offers to remove them.
+     */
+    void SetKeepDeadEnds( bool aKeep ) { m_keepDeadEnds = aKeep; }
+    bool KeepDeadEnds() const { return m_keepDeadEnds; }
+
+    /// @return true if the current routing mode can place straight tracks at any angle.
+    bool SupportsFreeAngle() const;
 
     int GetCurrentLayer() const;
     const std::vector<NET_HANDLE> GetCurrentNets() const;
@@ -333,6 +353,10 @@ private:
     wxString          m_failureReason;
 
     CLUSTER_OVERFLOW_SET m_clusterOverflowCache;
+
+    CORNER_SHAPE m_offeredShape;      ///< What the last right click switched to
+    bool         m_otherOrderOffered; ///< The next right click goes on to the next type
+    bool         m_keepDeadEnds;
 };
 
 }

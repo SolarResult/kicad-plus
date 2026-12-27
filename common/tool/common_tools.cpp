@@ -468,27 +468,23 @@ int COMMON_TOOLS::doZoomToPreset( int idx, bool aCenterOnCursor )
 
 int COMMON_TOOLS::GridNext( const TOOL_EVENT& aEvent )
 {
-    int& currentGrid = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid.last_size_idx;
+    int nextGrid = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid.last_size_idx + 1;
 
-    currentGrid++;
+    if( nextGrid >= int( m_grids.size() ) )
+        nextGrid = 0;
 
-    if( currentGrid >= int( m_grids.size() ) )
-        currentGrid = 0;
-
-    return OnGridChanged( true );
+    return GridPreset( nextGrid, true );
 }
 
 
 int COMMON_TOOLS::GridPrev( const TOOL_EVENT& aEvent )
 {
-    int& currentGrid = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid.last_size_idx;
+    int prevGrid = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid.last_size_idx - 1;
 
-    currentGrid--;
+    if( prevGrid < 0 )
+        prevGrid = (int) m_grids.size() - 1;
 
-    if( currentGrid < 0 )
-        currentGrid = (int) m_grids.size() - 1;
-
-    return OnGridChanged( true );
+    return GridPreset( prevGrid, true );
 }
 
 
@@ -500,9 +496,18 @@ int COMMON_TOOLS::GridPreset( const TOOL_EVENT& aEvent )
 
 int COMMON_TOOLS::GridPreset( int idx, bool aFromHotkey )
 {
-    int& currentGrid = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid.last_size_idx;
+    GRID_SETTINGS& settings = m_frame->GetWindowSettings( m_toolMgr->GetSettings() )->grid;
 
-    currentGrid = std::clamp( idx, 0, (int) m_grids.size() - 1 );
+    idx = std::clamp( idx, 0, (int) m_grids.size() - 1 );
+
+    // This is the single point through which the current grid is changed interactively
+    if( !settings.CanSwitchTo( idx ) )
+    {
+        m_frame->ShowGridLockedMsg();
+        return 0;
+    }
+
+    settings.last_size_idx = idx;
 
     return OnGridChanged( aFromHotkey );
 }
@@ -568,7 +573,20 @@ int COMMON_TOOLS::ToggleGrid( const TOOL_EVENT& aEvent )
 
 int COMMON_TOOLS::ToggleGridOverrides( const TOOL_EVENT& aEvent )
 {
+    if( m_frame->IsGridLocked() )
+    {
+        m_frame->ShowGridLockedMsg();
+        return 0;
+    }
+
     m_frame->SetGridOverrides( !m_frame->IsGridOverridden() );
+    return 0;
+}
+
+
+int COMMON_TOOLS::ToggleGridLock( const TOOL_EVENT& aEvent )
+{
+    m_frame->SetGridLocked( !m_frame->IsGridLocked() );
     return 0;
 }
 
@@ -603,6 +621,12 @@ int COMMON_TOOLS::GridProperties( const TOOL_EVENT& aEvent )
 
 int COMMON_TOOLS::GridOrigin( const TOOL_EVENT& aEvent )
 {
+    if( m_frame->IsGridLocked() )
+    {
+        m_frame->ShowGridLockedMsg();
+        return 0;
+    }
+
     VECTOR2I           origin = m_frame->GetGridOrigin();
     WX_PT_ENTRY_DIALOG dlg( m_frame, _( "Grid Origin" ), _( "X:" ), _( "Y:" ), origin, true );
 
@@ -786,6 +810,7 @@ void COMMON_TOOLS::setTransitions()
     Go( &COMMON_TOOLS::GridFastCycle,       ACTIONS::gridFastCycle.MakeEvent() );
     Go( &COMMON_TOOLS::ToggleGrid,          ACTIONS::toggleGrid.MakeEvent() );
     Go( &COMMON_TOOLS::ToggleGridOverrides, ACTIONS::toggleGridOverrides.MakeEvent() );
+    Go( &COMMON_TOOLS::ToggleGridLock,      ACTIONS::toggleGridLock.MakeEvent() );
     Go( &COMMON_TOOLS::GridProperties,      ACTIONS::gridProperties.MakeEvent() );
     Go( &COMMON_TOOLS::GridOrigin,          ACTIONS::gridOrigin.MakeEvent() );
 

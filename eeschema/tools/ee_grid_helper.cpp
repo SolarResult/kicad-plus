@@ -718,7 +718,7 @@ VECTOR2D EE_GRID_HELPER::GetGridSize( GRID_HELPER_GRIDS aGrid ) const
 
     VECTOR2D g = m_toolMgr->GetView()->GetGAL()->GetGridSize();
 
-    if( !grid.overrides_enabled )
+    if( !grid.OverridesActive() )
         return g;
 
     switch( aGrid )

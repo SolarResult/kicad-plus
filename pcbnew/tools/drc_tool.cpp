@@ -30,6 +30,7 @@
 #include <dialog_drc.h>
 #include <footprint.h>
 #include <board_commit.h>
+#include <collision_hatch.h>
 #include <board_design_settings.h>
 #include <progress_reporter.h>
 #include <drc/drc_engine.h>
@@ -210,6 +211,9 @@ void DRC_TOOL::RunTests( PROGRESS_REPORTER* aProgressReporter, bool aRefillZones
     commit.Push( _( "DRC" ), SKIP_UNDO | SKIP_SET_DIRTY );
 
     m_drcRunning = false;
+
+    if( COLLISION_HATCH* hatch = m_editFrame->GetCollisionHatch() )
+        hatch->CheckAll();
 
     m_editFrame->ShowSolderMask();
 

@@ -106,6 +106,9 @@ void OPENGL_COMPOSITOR::Initialize()
     case GAL_ANTIALIASING_MODE::AA_HIGHQUALITY:
         m_antialiasing = std::make_unique<ANTIALIASING_SUPERSAMPLING>( this );
         break;
+    case GAL_ANTIALIASING_MODE::AA_ULTRA:
+        m_antialiasing = std::make_unique<ANTIALIASING_SUPERSAMPLING>( this, 4 );
+        break;
     default:
         m_antialiasing = std::make_unique<ANTIALIASING_NONE>( this );
         break;
@@ -428,21 +431,30 @@ void OPENGL_COMPOSITOR::Abandon()
 
 int OPENGL_COMPOSITOR::GetAntialiasSupersamplingFactor() const
 {
-    switch ( m_currentAntialiasingMode )
-    {
-    case GAL_ANTIALIASING_MODE::AA_HIGHQUALITY: return 2;
-    default:                                      return 1;
-    }
+    return m_antialiasing->GetSupersamplingFactor();
 }
 
 
 VECTOR2D OPENGL_COMPOSITOR::GetAntialiasRenderingOffset() const
 {
-    switch( m_currentAntialiasingMode )
+    // The 2x high quality mode aligns odd width lines to the pixel grid by shifting the whole
+    // scene.  Other modes align each line by itself (see GetAntialiasLineAlignMultiplier()).
+    if( m_currentAntialiasingMode == GAL_ANTIALIASING_MODE::AA_HIGHQUALITY
+            && GetAntialiasSupersamplingFactor() == 2 )
     {
-    case GAL_ANTIALIASING_MODE::AA_HIGHQUALITY: return VECTOR2D( 0.5, -0.5 );
-    default:                                      return VECTOR2D( 0, 0 );
+        return VECTOR2D( 0.5, -0.5 );
     }
+
+    return VECTOR2D( 0, 0 );
+}
+
+
+int OPENGL_COMPOSITOR::GetAntialiasLineAlignMultiplier() const
+{
+    if( m_currentAntialiasingMode == GAL_ANTIALIASING_MODE::AA_HIGHQUALITY )
+        return GetAntialiasSupersamplingFactor();
+
+    return 1;
 }
 
 

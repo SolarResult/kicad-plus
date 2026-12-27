@@ -20,6 +20,7 @@
 
 #include <sstream>
 #include <string>
+#include <iterator>
 
 #include <geometry/shape_compound.h>
 

@@ -24,6 +24,7 @@
 
 #include <wx/log.h>
 
+#include <base_units.h>
 #include <board_item.h>
 
 #include "pns_arc.h"
@@ -61,6 +62,7 @@ LINE_PLACER::LINE_PLACER( ROUTER* aRouter ) :
     m_chainedPlacement = false;
     m_orthoMode = false;
     m_placementCorrect = false;
+    m_freeAngleBlocked = false;
 }
 
 
@@ -617,7 +619,7 @@ bool LINE_PLACER::rhWalkBase( const VECTOR2I& aP, LINE& aWalkLine, int aCollisio
             LINE tmpHead, tmpTail;
 
 
-            OPTIMIZER::Optimize( &wr.lines[WP_CW], OPTIMIZER::MERGE_SEGMENTS, m_currentNode );
+            optimizeHead( wr.lines[WP_CW], OPTIMIZER::MERGE_SEGMENTS );
 
             if( splitHeadTail( wr.lines[WP_CW], m_tail, tmpHead, tmpTail ) )
             {
@@ -637,7 +639,7 @@ bool LINE_PLACER::rhWalkBase( const VECTOR2I& aP, LINE& aWalkLine, int aCollisio
 
             LINE tmpHead, tmpTail;
 
-            OPTIMIZER::Optimize( &wr.lines[WP_CCW], OPTIMIZER::MERGE_SEGMENTS, m_currentNode );
+            optimizeHead( wr.lines[WP_CCW], OPTIMIZER::MERGE_SEGMENTS );
 
             if( splitHeadTail( wr.lines[WP_CCW], m_tail, tmpHead, tmpTail ) )
             {
@@ -799,7 +801,7 @@ bool LINE_PLACER::rhWalkOnly( const VECTOR2I& aP, LINE& aNewHead, LINE& aNewTail
         aNewHead.AppendVia( makeVia( aNewHead.CLastPoint() ) );
     }
 
-    OPTIMIZER::Optimize( &aNewHead, effort, m_currentNode );
+    optimizeHead( aNewHead, effort );
 
     PNS_DBG( Dbg(), AddItem, &aNewHead, GREEN, 100000, wxString::Format( "walk-new-head" ) );
     PNS_DBG( Dbg(), AddItem, &aNewTail, BLUE, 100000, wxT( "walk-new-tail" ) );
@@ -827,7 +829,8 @@ bool LINE_PLACER::rhMarkObstacles( const VECTOR2I& aP, LINE& aNewHead, LINE& aNe
 
         DIRECTION_45::CORNER_MODE cornerMode = Settings().GetCornerMode();
 
-        if( cornerMode == DIRECTION_45::MITERED_90 || cornerMode == DIRECTION_45::ROUNDED_90 )
+        if( !Settings().GetFreeAngleMode()
+            && ( cornerMode == DIRECTION_45::MITERED_90 || cornerMode == DIRECTION_45::ROUNDED_90 ) )
             nearest = hull.BBox().NearestPoint( aP );
         else
             nearest = hull.NearestPoint( aP );
@@ -1006,7 +1009,7 @@ bool LINE_PLACER::rhShoveOnly( const VECTOR2I& aP, LINE& aNewHead, LINE& aNewTai
         if( newHead.EndsWithVia() )
             aNewHead.AppendVia( newHead.Via() );
 
-        OPTIMIZER::Optimize( &aNewHead, effort, m_currentNode );
+        optimizeHead( aNewHead, effort );
         PNS_DBG( Dbg(), AddItem, &aNewHead, GREEN, 1000000, "head-sh-postopt" );
 
         return true;
@@ -1110,8 +1113,281 @@ void LINE_PLACER::updatePStart( const LINE& tail )
         m_p_start = m_currentStart;
 }
 
+
+void LINE_PLACER::routeFreeAngle( const VECTOR2I& aP )
+{
+    // The whole unfixed part of the track is a single straight segment, so there is no tail.  The
+    // steps which post-process the head and tail all assume 45-degree geometry and are skipped.
+    m_tail.Line().Clear();
+    m_tail.RemoveVia();
+    m_head.Line().Clear();
+    m_head.RemoveVia();
+    m_head.SetBlockingObstacle( nullptr );
+    m_freeAngleBlocked = false;
+    m_p_start = m_currentStart;
+    m_direction = m_initial_direction;
+
+    if( Settings().Mode() == RM_MarkObstacles )
+    {
+        LINE newHead, newTail;
+
+        rhMarkObstacles( aP, newHead, newTail );
+        m_head = std::move( newHead );
+        m_last_p_end = aP;
+        return;
+    }
+
+    if( Settings().Mode() == RM_Shove )
+    {
+        // Nothing is shoved in free angle mode, so let anything that was shoved by a previous (not
+        // yet fixed) head spring back.
+        m_shove->ClearHeads();
+        m_shove->RewindToLastFixedNode();
+        m_currentNode = m_shove->CurrentNode();
+    }
+
+    // Nothing to do yet.  (If the user wants a via here then Move() will add it.)
+    if( aP == m_p_start )
+        return;
+
+    // The walkaround and shove algorithms only produce 45-degree (or 90-degree) geometry.  Rather
+    // than give the user something other than the straight line they asked for, stop at the last
+    // point where the line is free of violations.
+    const VECTOR2D lead( aP - m_p_start );
+    const double   length = lead.EuclideanNorm();
+
+    auto pointAt =
+            [&]( double aDist ) -> VECTOR2I
+            {
+                if( aDist >= length )
+                    return aP;
+
+                return m_p_start + KiROUND( lead * ( aDist / length ) );
+            };
+
+    auto trackTo =
+            [&]( double aDist ) -> LINE
+            {
+                SHAPE_LINE_CHAIN chain;
+                LINE             track( m_head );
+
+                chain.Append( m_p_start );
+                chain.Append( pointAt( aDist ), true );
+                track.SetLayer( m_currentLayer );
+                track.SetShape( chain );
+
+                return track;
+            };
+
+    auto viaAt =
+            [&]( double aDist ) -> VIA
+            {
+                VIA via( makeVia( pointAt( aDist ) ) );
+                via.SetNet( m_currentNet );
+                return via;
+            };
+
+    auto trackObstacle =
+            [&]( double aDist ) -> NODE::OPT_OBSTACLE
+            {
+                LINE track = trackTo( aDist );
+                return m_currentNode->CheckColliding( &track );
+            };
+
+    // Same, but without the small error that DRC lets us get away with
+    auto strictTrackObstacle =
+            [&]( double aDist ) -> NODE::OPT_OBSTACLE
+            {
+                COLLISION_SEARCH_OPTIONS opts;
+                opts.m_limitCount = 1;
+                opts.m_useClearanceEpsilon = false;
+
+                LINE track = trackTo( aDist );
+                return m_currentNode->CheckColliding( &track, opts );
+            };
+
+    auto viaObstacle =
+            [&]( double aDist ) -> NODE::OPT_OBSTACLE
+            {
+                VIA via = viaAt( aDist );
+                return m_currentNode->CheckColliding( &via );
+            };
+
+    // Find the boundary between a good and a bad distance.  1um is well below what's visible.
+    auto bisect =
+            [&]( double aGood, double aBad, const auto& aObstacleAt ) -> double
+            {
+                while( aBad - aGood > pcbIUScale.mmToIU( 0.001 ) )
+                {
+                    double mid = ( aGood + aBad ) / 2.0;
+
+                    if( aObstacleAt( mid ) )
+                        aBad = mid;
+                    else
+                        aGood = mid;
+                }
+
+                return aGood;
+            };
+
+    double end = length;
+    ITEM*  blocker = nullptr;
+
+    if( NODE::OPT_OBSTACLE obs = trackObstacle( length ) )
+    {
+        // If even the start point collides then we end up with a zero-length line, which gives the
+        // user feedback that routing is happening, but which can't be fixed.
+        end = trackObstacle( 0.0 ) ? 0.0 : bisect( 0.0, length, trackObstacle );
+
+        // Keep the full clearance if we can.  A track which ends inside of the obstacle's hull, no
+        // matter how little, is a dead end for the walkaround and shove algorithms should the user
+        // go on with another corner mode.
+        if( end > 0.0 && !strictTrackObstacle( 0.0 ) )
+            end = bisect( 0.0, end, strictTrackObstacle );
+
+        blocker = obs->m_item;
+        m_freeAngleBlocked = true;
+    }
+
+    bool viaOk = false;
+
+    if( m_placingVia )
+    {
+        if( NODE::OPT_OBSTACLE obs = viaObstacle( end ) )
+        {
+            // The via is larger than the track, so back up until it fits
+            constexpr int steps = 100;
+
+            if( !blocker )
+                blocker = obs->m_item;
+
+            m_freeAngleBlocked = true;
+
+            for( int i = steps - 1; i > 0 && end > 0.0; i-- )
+            {
+                double dist = end * i / steps;
+
+                if( !viaObstacle( dist ) )
+                {
+                    end = bisect( dist, end * ( i + 1 ) / steps, viaObstacle );
+                    viaOk = true;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            viaOk = true;
+        }
+    }
+
+    m_head = trackTo( end );
+    m_head.SetBlockingObstacle( blocker );
+
+    if( viaOk )
+        m_head.AppendVia( viaAt( end ) );
+
+    m_last_p_end = aP;
+}
+
+
+bool LINE_PLACER::isFixedShape() const
+{
+    return Settings().GetCornerOrder() != CO_AUTOMATIC && !Settings().GetFreeAngleMode() && !m_orthoMode;
+}
+
+
+SHAPE_LINE_CHAIN LINE_PLACER::buildFixedShape( const VECTOR2I& aP0, const VECTOR2I& aP1 ) const
+{
+    DIRECTION_45::CORNER_MODE cornerMode = Settings().GetCornerMode();
+    bool                      second = Settings().GetCornerOrder() == CO_SECOND;
+
+    // With 90 degree corners "start diagonal" means to start with the shorter side
+    if( cornerMode == DIRECTION_45::MITERED_90 || cornerMode == DIRECTION_45::ROUNDED_90 )
+        second ^= std::abs( aP1.y - aP0.y ) >= std::abs( aP1.x - aP0.x );
+
+    return DIRECTION_45().BuildInitialTrace( aP0, aP1, second, cornerMode );
+}
+
+
+void LINE_PLACER::optimizeHead( LINE& aHead, int aEffort )
+{
+    if( isFixedShape() )
+    {
+        SHAPE_LINE_CHAIN line = aHead.CLine();
+        line.Simplify();
+
+        // Only a track that had to go around something may be tidied up, and not to such an extent
+        // that the user gets the other order.
+        if( line.PointCount() < 2
+            || line.CompareGeometry( buildFixedShape( line.CPoint( 0 ), line.CLastPoint() ) ) )
+        {
+            return;
+        }
+
+        aEffort &= ~OPTIMIZER::SMART_PADS;
+        aEffort |= OPTIMIZER::PRESERVE_ENDS;
+    }
+
+    OPTIMIZER::Optimize( &aHead, aEffort, m_currentNode );
+}
+
+
+void LINE_PLACER::routeFixedShape( const VECTOR2I& aP )
+{
+    LINE prevHead( m_head );
+    LINE prevTail( m_tail );
+    LINE newHead, newTail;
+
+    // The whole unfixed part of the track has the chosen shape, so there is no tail.  The steps
+    // which post-process the head and tail would replace it by something they find better.
+    m_tail.Line().Clear();
+    m_tail.RemoveVia();
+    m_p_start = m_currentStart;
+    m_direction = m_initial_direction;
+
+    if( routeHead( aP, newHead, newTail ) )
+    {
+        m_head = std::move( newHead );
+        m_tail = std::move( newTail );
+    }
+    else
+    {
+        m_head = std::move( prevHead );
+        m_tail = std::move( prevTail );
+
+        // Show a zero-length line to give the user some feedback, see routeStep()
+        if( m_head.PointCount() == 0 && m_tail.PointCount() == 0 )
+        {
+            m_tail.Line().Append( m_p_start );
+            m_tail.Line().Append( m_p_start, true );
+        }
+    }
+
+    m_last_p_end = aP;
+}
+
+
 void LINE_PLACER::routeStep( const VECTOR2I& aP )
 {
+    if( Settings().GetFreeAngleMode() )
+    {
+        routeFreeAngle( aP );
+        return;
+    }
+
+    if( m_freeAngleBlocked )
+    {
+        m_freeAngleBlocked = false;
+        m_head.SetBlockingObstacle( nullptr );
+    }
+
+    if( isFixedShape() )
+    {
+        routeFixedShape( aP );
+        return;
+    }
+
     bool fail = false;
     bool go_back = false;
 
@@ -1278,6 +1554,34 @@ void LINE_PLACER::FlipPosture()
     }
 
     m_mouseTrailTracer.FlipPosture();
+}
+
+
+CORNER_ORDER LINE_PLACER::CurrentCornerOrder() const
+{
+    const LINE              trace = Trace();
+    const SHAPE_LINE_CHAIN& line = trace.CLine();
+
+    if( line.SegmentCount() < 1 || line.CPoint( 0 ) == line.CLastPoint() )
+        return CO_AUTOMATIC;
+
+    VECTOR2I direction = line.CSegment( 0 ).B - line.CSegment( 0 ).A;
+
+    if( line.IsArcSegment( 0 ) )
+    {
+        // The tangent; which way it points makes no difference
+        const SHAPE_ARC& arc = line.Arc( line.ArcIndex( 0 ) );
+        VECTOR2I         radius = arc.GetP0() - arc.GetCenter();
+
+        direction = VECTOR2I( -radius.y, radius.x );
+    }
+
+    DIRECTION_45::CORNER_MODE cornerMode = Settings().GetCornerMode();
+
+    if( cornerMode == DIRECTION_45::MITERED_90 || cornerMode == DIRECTION_45::ROUNDED_90 )
+        return std::abs( direction.x ) >= std::abs( direction.y ) ? CO_FIRST : CO_SECOND;
+
+    return DIRECTION_45( direction ).IsDiagonal() ? CO_SECOND : CO_FIRST;
 }
 
 
@@ -1455,6 +1759,22 @@ bool LINE_PLACER::Move( const VECTOR2I& aP, ITEM* aEndItem )
 
     bool reachesEnd = route( aP );
 
+    if( aEndItem && Settings().GetFreeAngleMode() )
+    {
+        // Dropping shoved states when changing to free angle may leave us with an end item from a
+        // state that is no longer in use.  The caller will pick a new one on the next move.
+        const NODE* node = m_currentNode;
+
+        while( node && node != aEndItem->Owner() )
+            node = node->GetParent();
+
+        if( !node )
+        {
+            aEndItem = nullptr;
+            m_endItem = nullptr;
+        }
+    }
+
     // When the user enables via placement (e.g. pressing 'V') and the cursor has not moved
     // from the routing start, the pushout-force algorithm in buildInitialLine cannot resolve
     // a collision because the lead vector is zero. The trace head then does not carry a via
@@ -1517,6 +1837,21 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
     bool realEnd = false;
 
     LINE pl = Trace();
+
+    // A free angle head never moves other items out of the way, so (unlike below) there's no excuse
+    // for any collision.
+    if( Settings().GetFreeAngleMode() && Settings().Mode() != RM_MarkObstacles )
+    {
+        // There may not be room for a requested via.  Don't silently leave it out.
+        if( m_placingVia && !pl.EndsWithVia() )
+            return false;
+
+        if( !pl.EndsWithVia() && pl.CLine().Length() == 0 )
+            return false;
+
+        if( m_currentNode->CheckColliding( &pl ) )
+            return false;
+    }
 
     if( Settings().Mode() == RM_MarkObstacles )
     {
@@ -1601,6 +1936,10 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
     if( aEndItem && m_currentNet && m_currentNet == aEndItem->Net() )
         realEnd = true;
 
+    // If we were stopped by an obstacle then we aren't connected to the end item yet
+    if( m_freeAngleBlocked )
+        realEnd = false;
+
     if( aForceFinish )
         realEnd = true;
 
@@ -1675,7 +2014,7 @@ bool LINE_PLACER::FixRoute( const VECTOR2I& aP, ITEM* aEndItem, bool aForceFinis
     if( lastItem )
         simplifyNewLine( m_lastNode, lastItem );
 
-    if( realEnd && Settings().RemoveLoops() )
+    if( realEnd && Settings().RemoveLoops() && !Router()->KeepDeadEnds() )
     {
         removeAntennas( m_lastNode, aEndItem, p_last );
         removeAntennas( m_lastNode, m_routeStartItem, m_routeStart );
@@ -1755,8 +2094,11 @@ std::optional<VECTOR2I> LINE_PLACER::UnfixRoute()
     m_mouseTrailTracer.SetDefaultDirections( m_initial_direction, m_direction );
     m_mouseTrailTracer.AddTrailPoint( m_p_start );
 
-    m_shove->RewindSpringbackTo( m_currentNode );
-    m_shove->UnlockSpringbackNode( m_currentNode );
+    if( Settings().Mode() != PNS::RM_Shove || !m_shove->RewindSpringbackToFixed( m_currentNode ) )
+    {
+        m_shove->RewindSpringbackTo( m_currentNode );
+        m_shove->UnlockSpringbackNode( m_currentNode );
+    }
 
     if( Settings().Mode() == PNS::RM_Shove )
     {
@@ -1981,9 +2323,13 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
     }
     else
     {
-        if( Settings().GetFreeAngleMode() && Settings().Mode() == RM_MarkObstacles )
+        if( Settings().GetFreeAngleMode() )
         {
             l = SHAPE_LINE_CHAIN( { m_p_start, aP } );
+        }
+        else if( isFixedShape() )
+        {
+            l = buildFixedShape( m_p_start, aP );
         }
         else
         {
@@ -2033,7 +2379,9 @@ bool LINE_PLACER::buildInitialLine( const VECTOR2I& aP, LINE& aHead, PNS::PNS_MO
 
         if( v.PushoutForce( m_currentNode, lead, force, collMask, iterLimit ) )
         {
-            SHAPE_LINE_CHAIN line = guessedDir.BuildInitialTrace( m_p_start, aP + force, false, cornerMode );
+            SHAPE_LINE_CHAIN line = isFixedShape()
+                                            ? buildFixedShape( m_p_start, aP + force )
+                                            : guessedDir.BuildInitialTrace( m_p_start, aP + force, false, cornerMode );
             aHead = LINE( aHead, line );
 
             v.SetPos( v.Pos() + force );

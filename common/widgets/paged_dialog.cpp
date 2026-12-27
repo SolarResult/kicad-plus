@@ -604,6 +604,9 @@ void PAGED_DIALOG::UpdateResetButton( int aPage )
         if( panel && ( panel->GetWindowStyle() & wxRESETTABLE ) )
         {
             wxString name = m_treebook->GetPageText( aPage );
+
+            // KiCad Plus: leave out the dot of a page with new settings
+            name.Replace( wxT( " \u25CF" ), wxEmptyString );
             name.Replace( wxT( "&" ), wxT( "&&" ) );
 
             m_resetButton->SetLabel( wxString::Format( _( "Reset %s to Defaults" ), name ) );

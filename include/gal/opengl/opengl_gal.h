@@ -289,6 +289,9 @@ public:
 
     bool SetNativeCursorStyle( KICURSOR aCursor, bool aHiDPI ) override;
 
+    /// @copydoc GAL::SetNativeCursor()
+    void SetNativeCursor( const WX_CURSOR_TYPE& aCursor ) override;
+
     /// @copydoc GAL::DrawCursor()
     void DrawCursor( const VECTOR2D& aCursorPosition ) override;
 
@@ -411,6 +414,7 @@ private:
     GLint                   ufm_worldPixelSize;
     GLint                   ufm_screenPixelSize;
     GLint                   ufm_pixelSizeMultiplier;
+    GLint                   ufm_lineAlignMultiplier;
     GLint                   ufm_antialiasingOffset;
     GLint                   ufm_minLinePixelWidth;
     GLint                   ufm_fontTexture;

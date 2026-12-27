@@ -26,6 +26,8 @@
 #include "pns_tool_base.h"
 #include <board_design_settings.h>
 
+class ROUTING_SNAPSHOT;
+class STATUS_TEXT_POPUP;
 class PCB_SELECTION_TOOL;
 class PCB_VIA;
 
@@ -85,6 +87,9 @@ public:
 
     PNS::PNS_MODE GetRouterMode();
 
+    int ChangeCornerShape( const TOOL_EVENT& aEvent );
+    PNS::CORNER_SHAPE GetCornerShape();
+
     /**
      * Layer the next route must start on, used by the microvia stack handoff. One shot, so
      * only the primed resume is affected and a normal route start still follows the snap.
@@ -109,7 +114,8 @@ public:
     void UpdateMessagePanel();
 
 private:
-    void performRouting( VECTOR2D aStartPosition );
+    /// @return true if the track was finished, rather than aborted.
+    bool performRouting( VECTOR2D aStartPosition );
     void performDragging( int aMode = PNS::DM_ANY );
     void breakTrack();
     void restoreSelection( const PCB_SELECTION& aOriginalSelection );
@@ -117,6 +123,9 @@ private:
     void handleCommonEvents( TOOL_EVENT& evt );
     int handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia );
     int handlePnSCornerModeChange( const TOOL_EVENT& aEvent );
+
+    /// A right click while routing
+    void nextCornerShape( const TOOL_EVENT& aEvent );
 
     // Returns the board layer ID for the start layer of the router
     PCB_LAYER_ID getStartLayer( const PNS::ITEM* aItem );
@@ -137,6 +146,18 @@ private:
     void recordPendingStackViaPos();
 
     int onTrackViaSizeChanged( const TOOL_EVENT& aEvent );
+
+    /// Look for a dead end that the track which was just finished made superfluous, and offer it.
+    void findStub( const ROUTING_SNAPSHOT& aBefore, int aNetCode );
+
+    /// @return true if \a aEvent was about the stub and needs no further handling.
+    bool handleStubEvent( const TOOL_EVENT& aEvent );
+
+    void highlightStub();
+    void removeStub();
+
+    /// Forget about the stub, and take its highlight away.
+    void dropStub();
 
     bool prepareInteractive( VECTOR2D aStartPosition );
     bool finishInteractive();
@@ -165,6 +186,11 @@ private:
     std::vector<PENDING_STACK_EXPANSION> m_pendingStackedExpansions;
 
     bool m_stackDropAwaitingVia = false;
+
+    std::vector<KIID>                  m_stub;            ///< What may be removed right now
+    bool                               m_stubHighlighted = false;
+    int                                m_finishedNetCode = 0; ///< Net of the last finished track
+    std::unique_ptr<STATUS_TEXT_POPUP> m_stubStatus;
 
     // Vias already expandable when the first drop was armed; the route did not create these.
     std::set<KIID> m_preRouteExpandableVias;

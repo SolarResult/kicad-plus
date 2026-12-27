@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# Build, test and package KiCad Plus. Everything runs in rootless podman containers.
+# `plus/kp help` for usage, plus/README.md for the explanation.
+set -euo pipefail
+
+PLUS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC="$(dirname "$PLUS")"
+DATA="${KP_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/kicad-plus-build}"
+LIBS_TAG="${KP_LIBS_TAG:-11.0.0-rc1}"
+CORES="$(nproc)"
+JOBS="${JOBS:-$((CORES > 4 ? CORES - 2 : CORES))}"
+LINK_JOBS="${LINK_JOBS:-3}"
+# Linux image and Windows images
+IMG_DEB=localhost/kicad-dev-trixie
+IMG_WIN=localhost/kicad-win-cross
+IMG_NSIS=localhost/kicad-win-nsis
+IMG_WINE=localhost/kicad-win-test
+# Paths inside the containers. They are always the same, so the place of the clone does not
+# influence the build and the compiler cache works for every clone.
+LIBS="/data/libs/$LIBS_TAG"
+PREFIX=/opt/kicad-plus
+
+image() { # image <name> <Containerfile> [force]
+    [[ -n "${3:-}" ]] || ! podman image exists "$1" || return 0
+    podman build -t "$1" -f "$PLUS/$2" "$(dirname "$PLUS/$2")"
+}
+
+# run <image> [podman options] -- <command>
+# The source is writable: KiCad generates (gitignored) files inside it.
+run() {
+    local img="$1" opts=() git; shift
+    while [[ "$1" != -- ]]; do opts+=("$1"); shift; done; shift
+    # A git worktree points to its main repository, which is needed for the version number
+    git="$(realpath "$(git -C "$SRC" rev-parse --path-format=absolute --git-common-dir)")"
+    [[ "$git" == "$SRC/.git" ]] || opts+=(-v "$git:$git:ro")
+    mkdir -p "$DATA/ccache" "$DATA/out"
+    podman run --rm --init --userns=keep-id --security-opt label=disable \
+        -e HOME=/tmp -e CCACHE_DIR=/data/ccache -e CCACHE_MAXSIZE=30G -e CCACHE_NOHASHDIR=1 \
+        -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
+        -v "$SRC:/src" -v "$DATA:/data" -w /data "${opts[@]}" "$img" "$@"
+}
+
+semver() { sed -nE 's/^set\( KICAD_SEMANTIC_VERSION "([^"]+)".*/\1/p' "$SRC/cmake/KiCadVersion.cmake"; }
+release() { sed -nE 's/^constexpr int CURRENT_RELEASE = ([0-9]+);/\1/p' "$SRC/include/widgets/new_setting_dot.h"; }
+dirty() { [[ -z "$(git -C "$SRC" status --porcelain)" ]] || echo -dirty; }
+
+CMAKE_COMMON=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+              "-DCMAKE_JOB_POOLS=link=$LINK_JOBS" -DCMAKE_JOB_POOL_LINK=link -DKICAD_UPDATE_CHECK=ON)
+
+# ---------------------------------------------------------------- libraries
+
+# Symbols, footprints and templates of the KiCad version we build on. No 3D models.
+cmd_libs() {
+    [[ -f "$DATA/libs/$LIBS_TAG/.complete" ]] && return
+    image $IMG_DEB deb/Containerfile
+    local repo src
+    for repo in kicad-symbols kicad-footprints kicad-templates; do
+        src="$DATA/libs/src-$LIBS_TAG/$repo"
+        [[ -f "$src/.cloned" ]] || {
+            rm -rf "$src"; mkdir -p "$(dirname "$src")"
+            git clone --quiet --depth 1 -c advice.detachedHead=false --branch "$LIBS_TAG" \
+                "https://gitlab.com/kicad/libraries/$repo.git" "$src"
+            touch "$src/.cloned"
+        }
+        run $IMG_DEB -- bash -ec 'cmake -G Ninja -S "$1" -B "$1.build" -DCMAKE_INSTALL_PREFIX="$2"
+            cmake --build "$1.build"; cmake --install "$1.build" > /dev/null' _ "/data/libs/src-$LIBS_TAG/$repo" "$LIBS"
+    done
+    touch "$DATA/libs/$LIBS_TAG/.complete"
+}
+
+# ---------------------------------------------------------------- tests of the code
+
+# qa [name...]: build and run the unit tests, by default the parts that we changed
+cmd_qa() {
+    image $IMG_DEB deb/Containerfile
+    local suites=("$@"); (( $# )) || suites=(qa_common qa_pcbnew qa_eeschema)
+    [[ -f "$DATA/qa/build.ninja" ]] || run $IMG_DEB -- cmake -G Ninja -S /src -B /data/qa \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKICAD_BUILD_QA_TESTS=ON -DCMAKE_LINKER_TYPE=MOLD "${CMAKE_COMMON[@]}"
+    run $IMG_DEB -- cmake --build /data/qa -j "$JOBS" --target "${suites[@]}"
+    # KiCad splits a big suite into parts: qa_pcbnew_zone, qa_pcbnew_other and so on
+    local suite
+    for suite in "${suites[@]}"; do
+        run $IMG_DEB -- ctest --test-dir /data/qa -N -R "^$suite(_|\$)" | grep -q 'Test *#' \
+            || { echo "no tests found for $suite" >&2; exit 1; }
+    done
+    run $IMG_DEB -- xvfb-run -a ctest --test-dir /data/qa -j "$JOBS" --output-on-failure \
+        -R "^($(IFS='|'; echo "${suites[*]}"))(_|\$)"
+}
+
+# qa-one <suite> <filter>: a few tests, e.g. qa-one qa_pcbnew 'RipupTool*'
+cmd_qa-one() {
+    cmd_qa_build "$1"
+    run $IMG_DEB -e KICAD_RUN_FROM_BUILD_DIR=1 -w /data/qa -- \
+        xvfb-run -a bash -c 'exec "$(find /data/qa/qa -name "$1" -type f -perm -u+x)" --run_test="$2"' _ "$1" "$2"
+}
+cmd_qa_build() {
+    [[ -f "$DATA/qa/build.ninja" ]] || { echo "run 'kp qa' once first" >&2; exit 1; }
+    run $IMG_DEB -- cmake --build /data/qa -j "$JOBS" --target "$1"
+}
+
+# ---------------------------------------------------------------- Debian 13
+
+cmd_deb() {
+    image $IMG_DEB deb/Containerfile
+    cmd_libs
+    local map="-ffile-prefix-map=/src/= -ffile-prefix-map=/data/deb/build/=" version
+    [[ -f "$DATA/deb/build/build.ninja" ]] || run $IMG_DEB -- cmake -G Ninja -S /src -B /data/deb/build \
+        -DCMAKE_BUILD_TYPE=Release -DKICAD_BUILD_QA_TESTS=OFF -DKICAD_BUILD_I18N=ON -DCMAKE_LINKER_TYPE=MOLD \
+        -DCMAKE_INSTALL_PREFIX=$PREFIX -DCMAKE_INSTALL_RPATH=$PREFIX/lib \
+        -DCMAKE_C_FLAGS="$map" -DCMAKE_CXX_FLAGS="$map" "${CMAKE_COMMON[@]}"
+    run $IMG_DEB -- cmake --build /data/deb/build -j "$JOBS"
+    # ~ sorts before everything, so 11.0.0 will be newer than 11.0.0~rc1
+    version="$(semver)"; version="${version/-/\~}+plus$(release)"
+    run $IMG_DEB -- /src/plus/deb/package.sh /data/deb/build /data/deb/stage "$LIBS" $PREFIX "$version" /data/out
+    # GitHub changes ~ in file names, so the file itself gets a - there
+    (cd "$DATA/out"; name="kicad-plus_$(semver)-plus$(release)_amd64.deb"
+     mv "kicad-plus_${version}_amd64.deb" "$name"; rm "kicad-plus_${version}_amd64.deb.sha256"
+     sha256sum "$name" | tee "$name.sha256")
+}
+
+# In a bare Debian: proves that the dependencies in the package are complete
+cmd_test-deb() {
+    local deb; deb="$(realpath "${1:-$DATA/out/kicad-plus_$(semver)-plus$(release)_amd64.deb}")"
+    podman run --rm --init --shm-size 1g --security-opt label=disable -v "$deb:/kicad-plus.deb:ro" \
+        -v "$PLUS/deb/test.sh:/test.sh:ro" -v "$SRC/demos:/demos:ro" docker.io/library/debian:trixie bash /test.sh
+}
+
+# ---------------------------------------------------------------- Windows
+
+win() {
+    local sys=()
+    [[ -d "$DATA/win/sysroot" ]] && sys=(-v "$DATA/win/sysroot:/clang64:ro" -v "$DATA/win/sysroot.lock:/clang64.lock:ro")
+    run $IMG_WIN -v "$PLUS/win:/win:ro" "${sys[@]}" \
+        -e PATH=/win/cross/bin:/usr/local/bin:/usr/bin \
+        -e PKG_CONFIG_LIBDIR=/clang64/lib/pkgconfig:/clang64/share/pkgconfig \
+        -e PYTHONPATH=/win/cross/pyhost -e PYTHONDONTWRITEBYTECODE=1 -e HWLOC_HIDE_ERRORS=2 -- "$@"
+}
+
+# Download, verify and unpack the Windows libraries in msys2.lock
+win_sysroot() {
+    cmp -s "$PLUS/win/msys2.lock" "$DATA/win/sysroot.lock" && return
+    mkdir -p "$DATA/win/dl"
+    win python /win/msys2.py sysroot /win/msys2.lock /data/win/dl /opt/msys2-keyring /data/win/sysroot
+}
+
+cmd_win() {
+    image $IMG_WIN win/Containerfile
+    image $IMG_NSIS win/Containerfile.nsis
+    win_sysroot
+    cmd_libs
+    if [[ ! -f "$DATA/win/build/build.ninja" ]]; then
+        # The lemon parser generator runs during the build, so it has to be a Linux binary
+        win clang -O1 -w -o /data/win/lemon-host /src/thirdparty/lemon/lemon.c
+        win cmake -G Ninja -S /src -B /data/win/build \
+            -DCMAKE_TOOLCHAIN_FILE=/win/cross/toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/data/win/stage -DDEFAULT_INSTALL_PATH=/ \
+            -DwxWidgets_CONFIG_EXECUTABLE=/clang64/bin/wx-config-3.4 \
+            -DCAIRO_INCLUDE_DIR=/clang64/include/cairo -DPIXMAN_INCLUDE_DIR=/clang64/include/pixman-1 \
+            -DOCC_INCLUDE_DIR=/clang64/include/opencascade -DNGSPICE_ROOT_DIR=/clang64 \
+            -DPYTHON_EXECUTABLE=/usr/bin/python3 -DProtobuf_PROTOC_EXECUTABLE=/opt/protoc/bin/protoc \
+            -DLEMON_EXE=/data/win/lemon-host -DFMT_MODULE=OFF \
+            -DKICAD_BUILD_I18N=ON -DKICAD_BUILD_QA_TESTS=OFF "${CMAKE_COMMON[@]}"
+    fi
+    win cmake --build /data/win/build -j "$JOBS"
+
+    # Self-contained Windows folder: KiCad, all DLLs, Python, libraries
+    rm -rf "$DATA/win/stage"
+    win cmake --install /data/win/build > "$DATA/win/install.log"
+    win python /win/bundle.py /data/win/stage /clang64 "$LIBS"
+
+    local version version4 name
+    version4="$(semver | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1.0/')"
+    version="$(semver)-$(git -C "$SRC" rev-parse --short=8 HEAD)$(dirty)"
+    name="KiCad-Plus-$version-win64-setup.exe"
+    run $IMG_NSIS -- makensis -V2 -DSTAGE=/data/win/stage -DOUTFILE="/data/out/$name.part" \
+        -DVERSION="$version" -DVERSION4="$version4" -DSIZE_KB="$(du -sk "$DATA/win/stage" | cut -f1)" \
+        -DICON=/src/resources/bitmaps_png/icons/icon_kicad.ico /src/plus/win/installer.nsi
+    (cd "$DATA/out"; mv "$name.part" "$name"; ln -sfn "$name" latest.exe; sha256sum "$name" | tee "$name.sha256")
+}
+
+# Install, run, update and remove the installer under Wine. Screenshots in $DATA/win/test
+cmd_test-win() {
+    image $IMG_WINE win/Containerfile.test
+    local exe; exe="$(realpath "${1:-$DATA/out/latest.exe}")"
+    rm -rf "$DATA/win/test"; mkdir -p "$DATA/win/test"
+    podman run --rm --init --network none --shm-size 1g --entrypoint bash --security-opt label=disable \
+        -v "$PLUS/win:/win:ro" -v "$SRC/demos:/demos:ro" -v "$exe:/setup.exe:ro" \
+        -v "$DATA/win/test:/out" $IMG_WINE /win/test.sh
+}
+
+# Move msys2.lock to today's MSYS2 packages
+cmd_lock-win() {
+    image $IMG_WIN win/Containerfile
+    mkdir -p "$DATA/win"
+    curl -fsSLo "$DATA/win/clang64.db" https://repo.msys2.org/mingw/clang64/clang64.db
+    run $IMG_WIN -- python /src/plus/win/msys2.py lock /data/win/clang64.db /src/plus/win/msys2.lock \
+        headers crt winpthreads libc++ compiler-rt boost cairo curl freeglut glew glm harfbuzz \
+        fontconfig freetype libgit2 ngspice nng opencascade openssl protobuf abseil-cpp python sqlite3 \
+        wxPython wxwidgets3.4-msw zlib zstd
+}
+
+# ---------------------------------------------------------------- the rest
+
+cmd_all() { cmd_qa; cmd_deb; cmd_test-deb; cmd_win; cmd_test-win; ls -lh "$DATA/out"; }
+
+cmd_images() {
+    image $IMG_DEB deb/Containerfile force; image $IMG_WIN win/Containerfile force
+    image $IMG_NSIS win/Containerfile.nsis force; image $IMG_WINE win/Containerfile.test force
+}
+
+cmd_shell() { if [[ "${1:-deb}" == win ]]; then win bash; else run $IMG_DEB -it -- bash; fi; }
+
+cmd_help() {
+    cat <<USAGE
+Usage: plus/kp <command>
+
+  qa [suite...]        build and run the unit tests (default: qa_common qa_pcbnew qa_eeschema)
+  qa-one <suite> <filter>   a few tests, e.g. qa-one qa_pcbnew 'RipupTool*'
+  deb                  make the Debian 13 package
+  test-deb [file]      install, run and remove it in a bare Debian
+  win                  make the Windows 11 installer
+  test-win [file]      install, run, update and remove it under Wine
+  all                  all of the above, in this order
+  libs                 only fetch the symbols, footprints and templates
+  images               rebuild the container images
+  lock-win             move the Windows libraries to today's versions
+  shell [deb|win]      shell in a build container
+
+Environment:
+  KP_DATA       downloads, caches and results   (now: $DATA)
+  KP_LIBS_TAG   version of the libraries        (now: $LIBS_TAG)
+  JOBS          compile jobs                    (now: $JOBS)
+  LINK_JOBS     link jobs, 4 GB memory each     (now: $LINK_JOBS)
+
+Results are in \$KP_DATA/out. This source is KiCad $(semver), release $(release).
+USAGE
+}
+
+cmd="${1:-help}"; shift || true
+declare -F "cmd_$cmd" > /dev/null || { echo "Unknown command: $cmd" >&2; cmd_help >&2; exit 1; }
+"cmd_$cmd" "$@"

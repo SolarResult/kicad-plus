@@ -97,9 +97,10 @@ struct alignas( 16 ) CURSOR_UBO_DATA
     float crosshairWidth    = 1.0f;
     float snapRadius        = 5.0f;
     int   showSnap          = 0;
-    int   cursorType        = 1;    /**< 0 = small cross, 1 = fullscreen, 2 = diagonal 45° */
+    int   cursorType        = 1;    /**< 0 = small cross, 1 = fullscreen, 2 = diagonal 45°, 3 = none */
     float cursorSize        = 80.0f; /**< small cross extent in pixels */
-    float _pad0[3]          = {};
+    float _pad0             = 0.0f;
+    float snapPos[2]        = {};    /**< NDC [-1, 1], where the snap indicator goes */
 };
 
 

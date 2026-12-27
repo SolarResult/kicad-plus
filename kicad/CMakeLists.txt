@@ -49,6 +49,7 @@ set( KICAD_SRCS
     project_tree_item.cpp
     project_tree_traverser.cpp
     update_manager.cpp
+    plus_updater.cpp
     toolbars_kicad_manager.cpp
     tools/kicad_manager_actions.cpp
     tools/kicad_manager_control.cpp
@@ -164,6 +165,11 @@ if( MSVC )
    add_custom_command( TARGET kicad POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:kiapi>" "$<TARGET_FILE_DIR:kicad>"
         )
+endif()
+
+if( MINGW )
+    # Without a console subsystem shells do not wait for kicad-cli, nor see its exit code
+    set_target_properties( kicad-cli PROPERTIES WIN32_EXECUTABLE FALSE )
 endif()
 
 if( UNIX )
@@ -313,4 +319,9 @@ if( APPLE )
 
         " COMPONENT Runtime
         )
+endif()
+
+if( KICAD_UPDATE_CHECK )
+    set_property( SOURCE kicad_manager_frame.cpp menubar.cpp
+        APPEND PROPERTY COMPILE_DEFINITIONS KICAD_UPDATE_CHECK )
 endif()

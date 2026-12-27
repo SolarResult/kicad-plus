@@ -51,6 +51,30 @@ enum PNS_OPTIMIZATION_EFFORT
     OE_FULL = 2
 };
 
+/// Shape of a new track.  All but the first are fixed: the router never picks another one itself.
+enum CORNER_SHAPE
+{
+    CS_AUTOMATIC = 0,       ///< The posture follows the mouse and the previous segment
+    CS_45_STRAIGHT_FIRST,
+    CS_45_DIAGONAL_FIRST,
+    CS_45_ROUNDED_STRAIGHT_FIRST,
+    CS_45_ROUNDED_DIAGONAL_FIRST,
+    CS_90_HORIZONTAL_FIRST,
+    CS_90_VERTICAL_FIRST,
+    CS_90_ROUNDED_HORIZONTAL_FIRST,
+    CS_90_ROUNDED_VERTICAL_FIRST,
+    CS_FREE_ANGLE,
+    CS_COUNT
+};
+
+/// Order of the two parts of a new track.
+enum CORNER_ORDER
+{
+    CO_AUTOMATIC = 0,
+    CO_FIRST,               ///< Straight first, or horizontal first with 90 degree corners
+    CO_SECOND               ///< Diagonal first, or vertical first with 90 degree corners
+};
+
 /**
  * Contain all persistent settings of the router, such as the mode, optimization effort, etc.
  */
@@ -143,6 +167,35 @@ public:
     DIRECTION_45::CORNER_MODE GetCornerMode() const { return m_cornerMode; }
     void SetCornerMode( DIRECTION_45::CORNER_MODE aMode ) { m_cornerMode = aMode; }
 
+    /**
+     * Switch to the next bend shape: 45, 45 rounded, 90, 90 rounded, free angle, and back to 45.
+     *
+     * @param aAllowFreeAngle is false when the current placer can't route at a free angle (such as
+     *                        differential pairs).  The free angle setting is then left alone.
+     */
+    void CycleCornerMode( bool aAllowFreeAngle );
+
+    CORNER_ORDER GetCornerOrder() const { return m_cornerOrder; }
+    void SetCornerOrder( CORNER_ORDER aOrder ) { m_cornerOrder = aOrder; }
+
+    /// The corner mode, the free angle mode and the order in one value.
+    CORNER_SHAPE GetCornerShape() const;
+
+    /// Automatic keeps the present corner mode.
+    void SetCornerShape( CORNER_SHAPE aShape );
+
+    /// @return the same type of corner in the other order.  Automatic and free angle have none.
+    static CORNER_SHAPE OtherOrder( CORNER_SHAPE aShape );
+
+    /**
+     * Return the shape a right click switches to.
+     *
+     * @param aShape is what is on the screen; not CS_AUTOMATIC.
+     * @param aOnlyFlip never goes to another type of corner.
+     * @param aOrderSeen is true if the other order of this type was already offered.  Updated.
+     */
+    static CORNER_SHAPE NextCornerShape( CORNER_SHAPE aShape, bool aOnlyFlip, bool& aOrderSeen );
+
     bool GetOptimizeEntireDraggedTrack() const { return m_optimizeEntireDraggedTrack; }
     void SetOptimizeEntireDraggedTrack( bool aEnable ) { m_optimizeEntireDraggedTrack = aEnable; }
 
@@ -190,6 +243,7 @@ private:
     bool m_keepDPCouplingWhenDragging;
 
     DIRECTION_45::CORNER_MODE m_cornerMode;
+    CORNER_ORDER m_cornerOrder;
 
     PNS_MODE m_routingMode;
     PNS_OPTIMIZATION_EFFORT m_optimizerEffort;

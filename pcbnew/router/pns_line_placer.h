@@ -220,6 +220,8 @@ public:
      */
     void FlipPosture() override;
 
+    CORNER_ORDER CurrentCornerOrder() const override;
+
     /**
      * Perform on-the-fly update of the width, via diameter & drill size from a settings class.
      *
@@ -328,6 +330,30 @@ private:
      */
     void routeStep( const VECTOR2I& aP );
 
+    /**
+     * Perform a routing step in free angle mode: a single straight segment from the last fixed
+     * point to \a aP.
+     *
+     * In highlight collisions mode the line always reaches \a aP.  In walk around and shove modes
+     * nothing is moved or avoided; the line stops at the first obstacle.
+     */
+    void routeFreeAngle( const VECTOR2I& aP );
+
+    /// @return true if the user has chosen the shape of the track, instead of the posture solver.
+    bool isFixedShape() const;
+
+    /// Build the shape that the user has chosen.
+    SHAPE_LINE_CHAIN buildFixedShape( const VECTOR2I& aP0, const VECTOR2I& aP1 ) const;
+
+    /// Optimize a head, unless it has a fixed shape and nothing was in its way.
+    void optimizeHead( LINE& aHead, int aEffort );
+
+    /**
+     * Perform a routing step with a fixed shape: the whole track from the last fixed point to
+     * \a aP has that shape.  Only walk around and shove may bend it, around obstacles.
+     */
+    void routeFixedShape( const VECTOR2I& aP );
+
     /// Route step walk around mode.
     bool rhWalkOnly( const VECTOR2I& aP, LINE& aNewHead, LINE& aNewTail );
     bool rhWalkBase( const VECTOR2I& aP, LINE& aWalkLine, int aCollisionMask, PNS::PNS_MODE aMode, bool& aViaOk );
@@ -393,6 +419,7 @@ private:
     bool           m_chainedPlacement;
     bool           m_orthoMode;
     bool           m_placementCorrect;
+    bool           m_freeAngleBlocked;   ///< The free angle head was stopped short by an obstacle
 
     FIXED_TAIL     m_fixedTail;
     MOUSE_TRAIL_TRACER m_mouseTrailTracer;

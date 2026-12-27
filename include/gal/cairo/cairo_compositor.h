@@ -91,6 +91,8 @@ public:
             return GAL_ANTIALIASING_MODE::AA_FAST;
         case CAIRO_ANTIALIAS_GOOD:
             return GAL_ANTIALIASING_MODE::AA_HIGHQUALITY;
+        case CAIRO_ANTIALIAS_BEST:
+            return GAL_ANTIALIASING_MODE::AA_ULTRA;
         default:
             return GAL_ANTIALIASING_MODE::AA_NONE;
         }

@@ -67,6 +67,7 @@ std::optional<TOOLBAR_CONFIGURATION> SYMBOL_EDIT_TOOLBAR_SETTINGS::DefaultToolba
                           return menu;
                       } )
               .AppendAction( ACTIONS::toggleGridOverrides )
+              .AppendAction( ACTIONS::toggleGridLock )
               .AppendGroup( TOOLBAR_GROUP_CONFIG( _( "Units" ) )
                             .AddAction( ACTIONS::millimetersUnits )
                             .AddAction( ACTIONS::inchesUnits )

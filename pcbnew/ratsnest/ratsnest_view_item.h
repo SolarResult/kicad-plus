@@ -28,14 +28,54 @@
 #define RATSNEST_VIEW_ITEM_H
 
 #include <memory>
+#include <set>
 #include <eda_item.h>
 #include <layer_ids.h>
+#include <lset.h>
 #include <math/box2.h>
 #include <math/vector2d.h>
 #include <project/net_settings.h>
 
 class GAL;
 class CONNECTIVITY_DATA;
+class CN_EDGE;
+class PCBNEW_SETTINGS;
+
+namespace KIGFX
+{
+class PCB_RENDER_SETTINGS;
+class VIEW;
+}
+
+
+/**
+ * Decides which static ratsnest lines are on display.
+ *
+ * Shared by the drawing code and by tools which need to know what the user can see.
+ */
+struct RATSNEST_FILTER
+{
+    bool          m_ShowGlobal = true;          ///< Global ratsnest is switched on
+    bool          m_OnlyVisibleLayers = false;  ///< Both ends must be on a visible layer
+    LSET          m_VisibleLayers;              ///< Only used with m_OnlyVisibleLayers
+    std::set<int> m_HiddenNets;                 ///< Nets with their ratsnest hidden
+    std::set<int> m_ShownNets;                  ///< Nets displayed regardless of all of the above
+
+    bool IsNetDisplayed( int aNetCode ) const
+    {
+        return m_ShownNets.contains( aNetCode ) || !m_HiddenNets.contains( aNetCode );
+    }
+
+    /**
+     * @return true if @a aEdge has two valid ends and was not excluded by the user.
+     */
+    static bool IsEdgeValid( const CN_EDGE& aEdge );
+
+    /**
+     * @return true if @a aEdge, belonging to net @a aNetCode, is on display.
+     */
+    bool IsEdgeDisplayed( int aNetCode, const CN_EDGE& aEdge ) const;
+};
 
 
 class RATSNEST_VIEW_ITEM : public EDA_ITEM
@@ -92,6 +132,21 @@ public:
     bool BoardInputsChanged( KIGFX::VIEW* aView );
 
     const std::shared_ptr<CONNECTIVITY_DATA>& GetConnectivity() const { return m_data; }
+
+    /**
+     * Return the distance from @a aPoint to a ratsnest line, as it is drawn.
+     *
+     * @param aCurved is true when the line is drawn as a curve.
+     */
+    static double DistanceToLine( const VECTOR2D& aPoint, const VECTOR2I& aSource,
+                                  const VECTOR2I& aTarget, bool aCurved );
+
+    /**
+     * Build the filter matching the current display settings.
+     */
+    static RATSNEST_FILTER MakeFilter( const PCBNEW_SETTINGS&            aCfg,
+                                       const KIGFX::PCB_RENDER_SETTINGS& aRenderSettings,
+                                       const KIGFX::VIEW&                aView );
 
     bool HitTest( const VECTOR2I& aPoint, int aAccuracy = 0 ) const override
     {

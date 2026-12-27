@@ -39,7 +39,9 @@
 #include <mutex>
 #include <chrono>
 
+#include <gal/crosshair.h>
 #include <gal/cursors.h>
+#include <gal/frame_pacer.h>
 #include <eda_cursor_broadcaster.h>
 
 class BOARD;
@@ -414,6 +416,12 @@ public:
      */
     virtual void beforeRedraw() {}
 
+    /**
+     * Hook for subclasses to choose how the crosshair is shown.  Asked for every repaint, so it
+     * follows the current tool, the settings and the modifier keys by itself.
+     */
+    virtual KIGFX::CROSSHAIR_STYLE crosshairStyle() const { return {}; }
+
 protected:
     virtual void onPaint( wxPaintEvent& WXUNUSED( aEvent ) );
     void onSize( wxSizeEvent& aEvent );
@@ -423,13 +431,29 @@ protected:
     void onRefreshTimer( wxTimerEvent& aEvent );
     void onIdleAwaitShow( wxIdleEvent& aEvent );
     void onShowEvent( wxShowEvent& aEvent );
+    void onKeyChange( wxKeyEvent& aEvent );
 
     bool recoverFromGalError( const std::exception& aErr );
+
+    /**
+     * Work out what to draw for the crosshair now, and make it the mouse cursor if the style asks.
+     */
+    KIGFX::CROSSHAIR updateCrosshair();
+
+    /**
+     * Show the current cursor on the canvas, with a crosshair around its hotspot if asked.
+     */
+    void setNativeCrosshair( bool aShow );
 
     /**
      * Refresh rate in Hz of the display showing the canvas, or 0 when unknown.
      */
     float displayRefreshRate();
+
+    /**
+     * The shortest time between the starts of two frames.
+     */
+    std::chrono::steady_clock::duration framePeriod();
 
     /**
      * Replace a GAL whose context was destroyed by a GPU reset.
@@ -486,6 +510,7 @@ protected:
 
     std::chrono::steady_clock::time_point m_lastRepaintStart; ///< Timestamp of the last repaint start
     std::chrono::steady_clock::time_point m_lastRepaintEnd;   ///< Timestamp of the last repaint end
+    KIGFX::FRAME_PACER                    m_framePacer;       ///< Limits the rate of the repaints
     wxTimer                               m_refreshTimer;     ///< Timer to prevent too-frequent refreshing
 
     std::mutex               m_refreshMutex;     ///< Blocks multiple calls to the draw
@@ -505,8 +530,17 @@ protected:
     /// A hidden canvas whose GAL is not ready yet waits for idle instead of polling
     bool                     m_awaitingShow = false;
 
-    /// Last cursor position sent to GAL for drawing
-    VECTOR2D                 m_lastCursorPosition;
+    /// Last crosshair sent to GAL for drawing
+    KIGFX::CROSSHAIR         m_lastCrosshair;
+
+    /// What SetCurrentCursor() last set
+    KICURSOR                 m_currentCursor = KICURSOR::ARROW;
+
+    /// The mouse cursor of the canvas is a crosshair, drawn for this cursor and colour
+    bool                     m_nativeCrosshair = false;
+    KICURSOR                 m_nativeCrosshairCursor = KICURSOR::ARROW;
+    KIGFX::COLOR4D           m_nativeCrosshairColor;
+    double                   m_nativeCrosshairScale = 0.0;
 
     /// True while the mouse cursor is inside the drawing canvas
     bool m_cursorInCanvas;

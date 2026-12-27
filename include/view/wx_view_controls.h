@@ -95,6 +95,9 @@ public:
     /// @copydoc VIEW_CONTROLS::GetRawCursorPosition()
     VECTOR2D GetRawCursorPosition( bool aSnappingEnabled = true ) const override;
 
+    /// @copydoc VIEW_CONTROLS::GetFreeCursorPosition()
+    VECTOR2D GetFreeCursorPosition() const override;
+
     void SetCursorPosition( const VECTOR2D& aPosition, bool warpView, bool aTriggeredByArrows,
                             long aArrowCommand ) override;
 
@@ -214,6 +217,9 @@ private:
 
     /// Current cursor position (world coordinates).
     VECTOR2D m_cursorPos;
+
+    /// Where the mouse was on the screen when m_cursorPos was last set.
+    wxPoint m_cursorPosMouse;
 
     /// Flag deciding whether the cursor position should be calculated using the mouse position.
     bool m_updateCursor;

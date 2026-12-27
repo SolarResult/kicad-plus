@@ -36,6 +36,8 @@ public:
             PANEL_STARTWIZARD_PRIVACY_BASE( aParent ),
             m_model( aModel )
     {
+        m_cbAutoUpdateKiCad->SetLabel( _( "Check for KiCad Plus updates on startup" ) );
+
 #ifndef KICAD_USE_SENTRY
         m_sizerDataCollection->Show( false );
 #endif

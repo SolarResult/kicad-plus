@@ -648,6 +648,20 @@ void PCB_BASE_EDIT_FRAME::PutDataInPreviousState( PICKED_ITEMS_LIST* aList, bool
             // Warning: DRILLORIGIN and GRIDORIGIN undo/redo command create EDA_ITEMs
             // that cannot be casted to BOARD_ITEMs
             EDA_ITEM* image = aList->GetPickedItemLink( ii );
+
+            if( status == UNDO_REDO::GRIDORIGIN )
+            {
+                bool locked = IsGridLocked();
+
+                if( PCB_CONTROL::SkipGridOriginUndo( image, locked ) )
+                {
+                    if( locked )
+                        ShowGridLockedMsg();
+
+                    break;
+                }
+            }
+
             VECTOR2D origin = image->GetPosition();
             image->SetPosition( eda_item->GetPosition() );
 

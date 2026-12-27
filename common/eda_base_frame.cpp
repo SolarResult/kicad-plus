@@ -64,6 +64,7 @@
 #include <tool/tool_dispatcher.h>
 #include <tool/ui/toolbar_configuration.h>
 #include <trace_helpers.h>
+#include <widgets/new_setting_dot.h>
 #include <widgets/paged_dialog.h>
 #include <widgets/wx_busy_indicator.h>
 #include <widgets/wx_infobar.h>
@@ -1823,6 +1824,8 @@ void EDA_BASE_FRAME::ShowPreferences( const wxString& aStartPage, const wxString
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_SNAPPING ), _( "Snapping" ) );
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_ORIGINS_AXES ), _( "Origins & Axes" ) );
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_EDIT_OPTIONS ), _( "Editing Options" ) );
+                book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_PLUS_OPTIONS ),
+                                      NEW_SETTINGS::PageTitle( wxS( "KiCad Plus" ), wxS( "plus." ) ) );
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_COLORS ), _( "Colors" ) );
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_PROJECT_DEFAULTS ), _( "Project Defaults" ) );
                 book->AddLazySubPage( LAZY_CTOR( PANEL_PCB_TOOLBARS ), _( "Toolbars" ) );

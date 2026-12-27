@@ -1273,9 +1273,12 @@ void CAIRO_GAL_BASE::storePath()
 
 void CAIRO_GAL_BASE::blitCursor( wxMemoryDC& clientDC )
 {
-    if( !IsCursorEnabled() )
+    const bool crosshair = isCrosshairShown();
+
+    if( !crosshair && !isLandingDotShown() )
         return;
 
+    const CROSS_HAIR_MODE mode = GetCrosshairMode();
     VECTOR2D      p = ToScreen( m_cursorPosition );
     const COLOR4D cColor = getCursorColor();
 
@@ -1283,12 +1286,16 @@ void CAIRO_GAL_BASE::blitCursor( wxMemoryDC& clientDC )
                     255 );
     clientDC.SetPen( wxPen( color ) );
 
-    if( m_crossHairMode == CROSS_HAIR_MODE::FULLSCREEN_CROSS )
+    if( !crosshair )
+    {
+        // Only the landing dot
+    }
+    else if( mode == CROSS_HAIR_MODE::FULLSCREEN_CROSS )
     {
         clientDC.DrawLine( 0, p.y, m_screenSize.x, p.y );
         clientDC.DrawLine( p.x, 0, p.x, m_screenSize.y );
     }
-    else if( m_crossHairMode == CROSS_HAIR_MODE::FULLSCREEN_DIAGONAL )
+    else if( mode == CROSS_HAIR_MODE::FULLSCREEN_DIAGONAL )
     {
         // Oversized but that's ok
         int diagonalSize = m_screenSize.x + m_screenSize.y;
@@ -1302,6 +1309,16 @@ void CAIRO_GAL_BASE::blitCursor( wxMemoryDC& clientDC )
         const int cursorSize = 80;
         clientDC.DrawLine( p.x - cursorSize / 2, p.y, p.x + cursorSize / 2, p.y );
         clientDC.DrawLine( p.x, p.y - cursorSize / 2, p.x, p.y + cursorSize / 2 );
+    }
+
+    if( isLandingDotShown() )
+    {
+        const VECTOR2D dot = ToScreen( *m_crosshair.landingDot );
+
+        // The outline keeps the dot visible on copper of about its own colour
+        clientDC.SetPen( cColor.GetBrightness() > 0.5 ? *wxBLACK_PEN : *wxWHITE_PEN );
+        clientDC.SetBrush( wxBrush( color ) );
+        clientDC.DrawCircle( KiROUND( dot.x ), KiROUND( dot.y ), LANDING_DOT_RADIUS + 1 );
     }
 }
 
@@ -1851,18 +1868,26 @@ bool CAIRO_GAL::updatedGalDisplayOptions( const GAL_DISPLAY_OPTIONS& aOptions )
 bool CAIRO_GAL::SetNativeCursorStyle( KICURSOR aCursor, bool aHiDPI )
 {
     // Store the current cursor type and get the wx cursor for it
-    if( !GAL::SetNativeCursorStyle( aCursor, aHiDPI ) )
+    if( m_currentNativeCursor == aCursor )
         return false;
 
-    m_currentwxCursor = CURSOR_STORE::GetCursor( m_currentNativeCursor, aHiDPI );
+    SetNativeCursor( CURSOR_STORE::GetCursor( aCursor, aHiDPI ) );
+
+    return GAL::SetNativeCursorStyle( aCursor, aHiDPI );
+}
+
+
+void CAIRO_GAL::SetNativeCursor( const WX_CURSOR_TYPE& aCursor )
+{
+    GAL::SetNativeCursor( aCursor );
+
+    m_currentwxCursor = aCursor;
 
 #if wxCHECK_VERSION( 3, 3, 0 )
     wxWindow::SetCursorBundle( m_currentwxCursor );
 #else
     wxWindow::SetCursor( m_currentwxCursor );
 #endif
-
-    return true;
 }
 
 
@@ -2145,27 +2170,35 @@ void CAIRO_GAL_BASE::DrawGlyph( const KIFONT::GLYPH& aGlyph, int aNth, int aTota
             SetIsStroke( false );
         }
 
-        // eventually glyphs should not be drawn as polygons at all,
-        // but as bitmaps with antialiasing, this is just a stopgap measure
-        // of getting some form of outline font display
+        // Fill all contours of the glyph as a single path, with the nonzero winding rule like
+        // FreeType uses.  Unlike filling each triangle separately this leaves no antialiasing
+        // seams between the triangles, and without pixel snapping small glyphs keep their shape.
+        cairo_new_path( m_currentContext );
 
-        glyph.Triangulate(
-                [&]( const VECTOR2D& aVertex1, const VECTOR2D& aVertex2, const VECTOR2D& aVertex3 )
+        for( int ii = 0; ii < glyph.OutlineCount(); ++ii )
+        {
+            for( const SHAPE_LINE_CHAIN& contour : glyph.CPolygon( ii ) )
+            {
+                if( contour.PointCount() < 3 )
+                    continue;
+
+                VECTOR2D p = xform( VECTOR2D( contour.CPoint( 0 ) ) );
+                cairo_move_to( m_currentContext, p.x, p.y );
+
+                for( int jj = 1; jj < contour.PointCount(); ++jj )
                 {
-                    syncLineWidth();
+                    p = xform( VECTOR2D( contour.CPoint( jj ) ) );
+                    cairo_line_to( m_currentContext, p.x, p.y );
+                }
 
-                    const VECTOR2D p0 = roundp( xform( aVertex1 ) );
-                    const VECTOR2D p1 = roundp( xform( aVertex2 ) );
-                    const VECTOR2D p2 = roundp( xform( aVertex3 ) );
+                cairo_close_path( m_currentContext );
+            }
+        }
 
-                    cairo_move_to( m_currentContext, p0.x, p0.y );
-                    cairo_line_to( m_currentContext, p1.x, p1.y );
-                    cairo_line_to( m_currentContext, p2.x, p2.y );
-                    cairo_close_path( m_currentContext );
-                    cairo_set_fill_rule( m_currentContext, CAIRO_FILL_RULE_EVEN_ODD );
-                    flushPath();
-                    cairo_fill( m_currentContext );
-                } );
+        cairo_fill_rule_t fillRule = cairo_get_fill_rule( m_currentContext );
+        cairo_set_fill_rule( m_currentContext, CAIRO_FILL_RULE_WINDING );
+        flushPath();
+        cairo_set_fill_rule( m_currentContext, fillRule );
 
         if( aNth == aTotal - 1 )
         {

@@ -23,6 +23,8 @@ set( QA_COMMON_SRCS
 
     # The main test entry points
     test_module.cpp
+    test_new_settings.cpp
+    test_plus_update.cpp
 
     wximage_test_utils.cpp
 

@@ -46,6 +46,8 @@ DIALOG_PNS_SETTINGS::DIALOG_PNS_SETTINGS( wxWindow* aParent, PNS::ROUTING_SETTIN
     m_smoothDragged->SetValue( m_settings.SmoothDraggedSegments() );
     m_violateDrc->SetValue( m_settings.GetAllowDRCViolationsSetting() );
     m_freeAngleMode->SetValue( m_settings.GetFreeAngleMode() );
+    m_freeAngleMode->SetToolTip( _( "Route single tracks as straight lines at any angle.  In shove and "
+                                    "walk around modes the track stops at the first obstacle." ) );
     m_optimizeEntireDraggedTrack->SetValue( m_settings.GetOptimizeEntireDraggedTrack() );
     m_autoPosture->SetValue( m_settings.GetAutoPosture() );
     m_fixAllSegments->SetValue( m_settings.GetFixAllSegments() );
@@ -92,7 +94,6 @@ bool DIALOG_PNS_SETTINGS::TransferDataFromWindow()
 
 void DIALOG_PNS_SETTINGS::onModeChange( wxCommandEvent& aEvent )
 {
-    m_freeAngleMode->Enable( m_rbMarkObstacles->GetValue() );
     m_violateDrc->Enable( m_rbMarkObstacles->GetValue() );
 
     m_shoveVias->Enable( m_rbShove->GetValue() );

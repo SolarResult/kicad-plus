@@ -479,6 +479,9 @@ public:
     /// @copydoc GAL::SetNativeCursorStyle()
     bool SetNativeCursorStyle( KICURSOR aCursor, bool aHiDPI ) override;
 
+    /// @copydoc GAL::SetNativeCursor()
+    void SetNativeCursor( const WX_CURSOR_TYPE& aCursor ) override;
+
     /// @copydoc GAL::BeginDrawing()
     void BeginDrawing() override;
 

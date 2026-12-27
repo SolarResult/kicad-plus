@@ -243,6 +243,8 @@ void WX_VIEW_CONTROLS::onMotion( wxMouseEvent& aEvent )
     int      y = mouseRel.y;
     VECTOR2D mousePos( x, y );
 
+    m_cursorPosMouse = mouseRel;
+
     // Clear keyboard cursor position flag when actual mouse motion is detected
     // (i.e., not from cursor warping and position has changed)
     if( !m_cursorWarped && m_settings.m_lastKeyboardCursorPositionValid )
@@ -983,6 +985,18 @@ VECTOR2D WX_VIEW_CONTROLS::GetRawCursorPosition( bool aEnableSnapping ) const
 }
 
 
+VECTOR2D WX_VIEW_CONTROLS::GetFreeCursorPosition() const
+{
+    const wxPoint mouse = getMouseScreenPosition();
+
+    // While the mouse rests the position can come from the keyboard or from another editor
+    if( mouse == m_cursorPosMouse )
+        return GetClampedCoords( m_cursorPos );
+
+    return GetClampedCoords( m_view->ToWorld( VECTOR2D( mouse.x, mouse.y ) ) );
+}
+
+
 VECTOR2D WX_VIEW_CONTROLS::GetCursorPosition( bool aEnableSnapping ) const
 {
     if( m_settings.m_forceCursorPosition )
@@ -1037,6 +1051,7 @@ void WX_VIEW_CONTROLS::SetCrossHairCursorPosition( const VECTOR2D& aPosition, bo
         m_view->SetCenter( clampedPosition );
 
     m_cursorPos = clampedPosition;
+    m_cursorPosMouse = getMouseScreenPosition();
 }
 
 
@@ -1255,6 +1270,7 @@ void WX_VIEW_CONTROLS::refreshMouse( bool aSetModifiers )
     }
 
     m_cursorPos = GetClampedCoords( m_view->ToWorld( VECTOR2D( msp.x, msp.y ) ) );
+    m_cursorPosMouse = msp;
     wxPostEvent( m_parentPanel, moveEvent );
 }
 

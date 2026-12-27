@@ -33,6 +33,8 @@ PANEL_PACKAGES_AND_UPDATES::PANEL_PACKAGES_AND_UPDATES( wxWindow* parent ) :
 
     m_libPrefix->SetMinSize( wxSize( minWidth, minSize.GetHeight() ) );
 
+    m_cbKicadUpdate->SetLabel( _( "Check for KiCad Plus updates on startup" ) );
+
 #ifndef KICAD_UPDATE_CHECK
     m_generalLabel->Hide();
     m_staticline3->Hide();

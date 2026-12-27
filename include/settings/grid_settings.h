@@ -83,6 +83,11 @@ struct GRID_SETTINGS
     KIGFX::GRID_SNAPPING snap;
     bool                 force_component_snap;
     bool                 overrides_enabled;
+
+    /// One fixed grid for everything: the current grid and the grid origin can't be changed, and
+    /// overrides are ignored (but overrides_enabled is preserved for when the grid is unlocked).
+    bool              locked = false;
+
     bool                 override_connected;
     int                  override_connected_idx;
     bool                 override_wires;
@@ -93,6 +98,13 @@ struct GRID_SETTINGS
     int                  override_text_idx;
     bool                 override_graphics;
     int                  override_graphics_idx;
+
+    /// @return true if item-specific grids should currently be used.
+    bool OverridesActive() const { return overrides_enabled && !locked; }
+
+    /// @return true if the current grid may be switched to \a aIdx.  Re-selecting the current grid
+    ///         is always allowed.
+    bool CanSwitchTo( int aIdx ) const { return !locked || aIdx == last_size_idx; }
 };
 
 #endif

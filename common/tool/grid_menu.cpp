@@ -71,7 +71,10 @@ void GRID_MENU::update()
     for( const wxString& grid : gridsList )
     {
         int idx = i++;
-        Append( idx, grid, wxEmptyString, wxITEM_CHECK )->Check( idx == (int) current );
+
+        wxMenuItem* item = Append( idx, grid, wxEmptyString, wxITEM_CHECK );
+        item->Check( idx == (int) current );
+        item->Enable( !cfg->grid.locked );
     }
 }
 

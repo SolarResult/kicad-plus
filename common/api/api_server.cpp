@@ -85,7 +85,7 @@ wxFileName KICAD_API_SERVER::StandardSocketPath()
     socket.AssignDir( wxStandardPaths::Get().GetTempDir() );
 #endif
 
-    socket.AppendDir( wxS( "kicad" ) );
+    socket.AppendDir( wxS( "kicad-plus" ) );
     socket.SetFullName( wxS( "api.sock" ) );
 
     return socket;

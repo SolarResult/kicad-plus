@@ -70,6 +70,7 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS() :
         m_ShowCourtyardCollisions( true ),
         m_AutoRefillZones( false ),
         m_AllowFreePads( false ),
+        m_RipupThroughVias( false ),
         m_AreaAnchorPointSelection( false ),
         m_ImportKeepKiCadLayerNames( false ),
         m_PnsSettings( nullptr ),
@@ -211,6 +212,56 @@ PCBNEW_SETTINGS::PCBNEW_SETTINGS() :
 
     m_params.emplace_back( new PARAM<bool>( "editing.allow_free_pads",
             &m_AllowFreePads, false ) );
+
+    const PLUS_SETTINGS plus;
+
+    // An enum is stored as the number of its value
+    auto addPlusEnum =
+            [&]<typename T>( const std::string& aPath, T* aValue, T aDefault, T aLast )
+            {
+                m_params.emplace_back( new PARAM_LAMBDA<int>( aPath,
+                        [aValue]() -> int
+                        {
+                            return static_cast<int>( *aValue );
+                        },
+                        [aValue, aDefault, aLast]( int aNew )
+                        {
+                            const bool valid = aNew >= 0 && aNew <= static_cast<int>( aLast );
+                            *aValue = valid ? static_cast<T>( aNew ) : aDefault;
+                        },
+                        static_cast<int>( aDefault ) ) );
+            };
+
+    addPlusEnum( "plus.crosshair.motion", &m_Plus.m_CursorMotion, plus.m_CursorMotion,
+                 PLUS_SETTINGS::CURSOR_MOTION::SNAPPED );
+    addPlusEnum( "plus.crosshair.snap_modifier", &m_Plus.m_CursorSnapModifier, plus.m_CursorSnapModifier,
+                 PLUS_SETTINGS::SNAP_MODIFIER::SHIFT );
+    addPlusEnum( "plus.crosshair.shape_default", &m_Plus.m_CursorDefault, plus.m_CursorDefault,
+                 PLUS_SETTINGS::CURSOR_SHAPE::FULLSCREEN_DIAGONAL );
+    addPlusEnum( "plus.crosshair.shape_route", &m_Plus.m_CursorRoute, plus.m_CursorRoute,
+                 PLUS_SETTINGS::CURSOR_SHAPE::FULLSCREEN_DIAGONAL );
+    addPlusEnum( "plus.crosshair.shape_ripup", &m_Plus.m_CursorRipup, plus.m_CursorRipup,
+                 PLUS_SETTINGS::CURSOR_SHAPE::FULLSCREEN_DIAGONAL );
+    addPlusEnum( "plus.crosshair.shape_change", &m_Plus.m_CursorChange, plus.m_CursorChange,
+                 PLUS_SETTINGS::CURSOR_SHAPE::FULLSCREEN_DIAGONAL );
+    addPlusEnum( "plus.crosshair.shape_show", &m_Plus.m_CursorShow, plus.m_CursorShow,
+                 PLUS_SETTINGS::CURSOR_SHAPE::FULLSCREEN_DIAGONAL );
+    addPlusEnum( "plus.routing.right_click", &m_Plus.m_RightClick, plus.m_RightClick,
+                 PLUS_SETTINGS::RIGHT_CLICK::FLIP_THEN_NEXT );
+    addPlusEnum( "plus.routing.stub_mode", &m_Plus.m_StubMode, plus.m_StubMode,
+                 PLUS_SETTINGS::STUB_MODE::AUTOMATIC );
+
+    m_params.emplace_back( new PARAM<int>( "plus.routing.stub_distance_mm", &m_Plus.m_StubDistanceMM, plus.m_StubDistanceMM, 1, 200 ) );
+    m_params.emplace_back( new PARAM<int>( "plus.tools.ripup_hit_percent", &m_Plus.m_RipupHitPercent, plus.m_RipupHitPercent, 100, 500 ) );
+    m_params.emplace_back( new PARAM<int>( "plus.tools.show_hit_percent", &m_Plus.m_ShowHitPercent, plus.m_ShowHitPercent, 100, 500 ) );
+
+    m_params.emplace_back( new PARAM<bool>( "plus.crosshair.system_cursor", &m_Plus.m_SystemCursor, plus.m_SystemCursor ) );
+    m_params.emplace_back( new PARAM<bool>( "plus.crosshair.landing_dot", &m_Plus.m_LandingDot, plus.m_LandingDot ) );
+    m_params.emplace_back( new PARAM<bool>( "plus.tools.show_hover", &m_Plus.m_ShowHover, plus.m_ShowHover ) );
+    m_params.emplace_back( new PARAM<bool>( "plus.drc.hatch_collisions", &m_Plus.m_HatchCollisions, plus.m_HatchCollisions ) );
+
+    m_params.emplace_back( new PARAM<bool>( "editing.ripup_through_vias",
+            &m_RipupThroughVias, false ) );
 
     m_params.emplace_back(
             new PARAM<bool>( "editing.area_anchor_point_selection", &m_AreaAnchorPointSelection, false ) );

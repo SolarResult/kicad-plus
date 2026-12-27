@@ -29,9 +29,11 @@
 #include <settings/app_settings.h>
 #include <variant>
 
+class CORNER_SHAPE_SELECTOR;
 class PCB_SCREEN;
 class BOARD;
 class BOARD_COMMIT;
+class COLLISION_HATCH;
 class BOARD_ITEM_CONTAINER;
 class DESIGN_BLOCK;
 class DIALOG_BOOK_REPORTER;
@@ -160,6 +162,7 @@ public:
     bool NetInspectorShown();
 
     void OnUpdateSelectViaSize( wxUpdateUIEvent& aEvent );
+    void OnUpdateCornerShape( wxUpdateUIEvent& aEvent );
     void OnUpdateSelectTrackWidth( wxUpdateUIEvent& aEvent );
 
     void UpdateTrackWidthSelectBox( wxChoice* aTrackWidthSelectBox, bool aShowNetclass,
@@ -308,6 +311,9 @@ public:
     /**
      * Keep the selection and view in step with generated tables rebuilt outside a commit.
      */
+    /// The hatching of colliding copper; null while the frame is being made or closed.
+    COLLISION_HATCH* GetCollisionHatch() const { return m_collisionHatch.get(); }
+
     void OnBoardItemsChanged( BOARD& aBoard, std::vector<BOARD_ITEM*>& aItems ) override;
 
     /**
@@ -841,6 +847,7 @@ public:
     wxChoice* m_SelViaSizeBox;           // a choice box to display and select current via diameter
     wxChoice* m_SelViaStackBox;          // a choice box to display and select current via stack preset
     wxChoice* m_CurrentVariantCtrl;      // a choice box to display and select current variant
+    CORNER_SHAPE_SELECTOR* m_SelCornerShape; // a button to display and select the shape of new tracks
 
     bool      m_ShowLayerManagerTools;
     bool      m_ShowSearch;
@@ -929,6 +936,9 @@ private:
     // Most recent schematic path (default to root), used in the footprint fields
     // table to enable the same schematic scope limiting as the symbol fields table
     KIID_PATH         m_lastSchematicSheetPath;
+
+    std::unique_ptr<COLLISION_HATCH>    m_collisionHatch;
+    bool                                m_collisionUpdatePending = false;
 
     std::unique_ptr<API_HANDLER_PCB>    m_apiHandler;
     std::unique_ptr<API_HANDLER_COMMON> m_apiHandlerCommon;

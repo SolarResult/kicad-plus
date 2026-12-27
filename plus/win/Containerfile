@@ -1,0 +1,13 @@
+# Cross build image: Linux clang/lld targeting MSYS2's clang64 (UCRT + libc++).
+# Everything is pinned: base image tag, Arch package snapshot, protoc, keyring.
+FROM docker.io/library/archlinux:base-20261220.0.641360
+ARG SNAPSHOT=2026/12/22
+RUN echo "Server = https://archive.archlinux.org/repos/${SNAPSHOT}/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist \
+ && pacman -Syyuu --noconfirm --needed clang llvm lld cmake ninja ccache swig python git gettext unzip pkgconf gnupg glslang spirv-tools \
+ && rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/*
+# protoc must have exactly the version of MSYS2's protobuf (msys2.lock).
+ADD --checksum=sha256:121f6c7afe1d4d0e3ea6aab9432038599250134cbf4474cb1167d2c7decd4278 https://github.com/protocolbuffers/protobuf/releases/download/v36.2/protoc-36.2-linux-x86_64.zip /tmp/protoc.zip
+RUN unzip -q /tmp/protoc.zip -d /opt/protoc && chmod -R a+rX /opt/protoc && rm /tmp/protoc.zip
+# MSYS2 packager keys, used to verify package signatures.
+ADD --checksum=sha256:812888b88f6424bab5718993eac7f7672dc20f2c31680da80ca5f604c8e998ef https://raw.githubusercontent.com/msys2/MSYS2-keyring/d3ca882336e9c7ee6d2d81d03d732d5aa87406aa/msys2.gpg /tmp/msys2.asc
+RUN mkdir -p /opt/msys2-keyring && (gpg --dearmor < /tmp/msys2.asc > /opt/msys2-keyring/msys2.gpg) && chmod -R a+rX /opt/msys2-keyring && rm -rf /tmp/msys2.asc /root/.gnupg

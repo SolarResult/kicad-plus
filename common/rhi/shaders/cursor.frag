@@ -9,8 +9,10 @@ layout( set = 0, binding = 1 ) uniform CursorUBO
     float crosshairWidth;   // Width in pixels
     float snapRadius;       // Snap indicator radius in pixels
     int   showSnap;
-    int   cursorType;       // 0 = small cross, 1 = fullscreen, 2 = diagonal 45°
+    int   cursorType;       // 0 = small cross, 1 = fullscreen, 2 = diagonal 45°, 3 = none
     float cursorSize;       // Small cross extent in pixels
+    float _pad0;
+    vec2  snapPos;          // Snap indicator position in NDC [-1, 1]
 };
 
 layout( location = 0 ) in vec2 fragUV;
@@ -48,7 +50,7 @@ void main()
         float alphaNeg = step( distNeg, halfW );
         crossAlpha = max( alphaPos, alphaNeg );
     }
-    else
+    else if( cursorType == 1 )
     {
         // Fullscreen horizontal/vertical crosshair (default)
         float alphaH = step( abs( diff.y ), halfW );
@@ -56,17 +58,21 @@ void main()
         crossAlpha = max( alphaH, alphaV );
     }
 
-    // Snap indicator (circle at cursor position)
+    // Snap indicator, a dot with an outline that keeps it visible on its own colour
     float snapAlpha = 0.0;
+    vec3  snapFill = snapColor.rgb;
 
     if( showSnap != 0 )
     {
-        float dist = length( diff );
-        snapAlpha = 1.0 - smoothstep( snapRadius - 1.0, snapRadius + 1.0, dist );
+        float dist = length( pixelPos - ( snapPos * 0.5 + 0.5 ) * viewport );
+        float light = step( 0.5, dot( snapColor.rgb, vec3( 0.299, 0.587, 0.114 ) ) );
+
+        snapFill = mix( snapColor.rgb, vec3( 1.0 - light ), smoothstep( snapRadius - 0.5, snapRadius + 0.5, dist ) );
+        snapAlpha = 1.0 - smoothstep( snapRadius + 1.0, snapRadius + 2.0, dist );
     }
 
     if( snapAlpha > crossAlpha )
-        outColor = vec4( snapColor.rgb, snapColor.a * snapAlpha );
+        outColor = vec4( snapFill, snapColor.a * snapAlpha );
     else if( crossAlpha > 0.004 )
         outColor = vec4( crosshairColor.rgb, crosshairColor.a * crossAlpha );
     else

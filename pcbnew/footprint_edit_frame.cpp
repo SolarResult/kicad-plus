@@ -2848,7 +2848,11 @@ void FOOTPRINT_EDIT_FRAME::setupUIConditions()
     mgr->SetConditions( ACTIONS::redo,                   ENABLE( editableCond && cond.RedoAvailable() ) );
 
     mgr->SetConditions( ACTIONS::toggleGrid,             CHECK( cond.GridVisible() ) );
-    mgr->SetConditions( ACTIONS::toggleGridOverrides,    CHECK( cond.GridOverrides() ) );
+    mgr->SetConditions( ACTIONS::toggleGridOverrides,    ACTION_CONDITIONS().Check( cond.GridOverrides() )
+                                                                            .Enable( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::toggleGridLock,         CHECK( cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::gridOrigin,             ENABLE( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::gridResetOrigin,        ENABLE( !cond.GridLocked() ) );
 
     mgr->SetConditions( ACTIONS::cut,                    ENABLE( editableCond && cond.HasItems() ) );
     mgr->SetConditions( ACTIONS::copy,                   ENABLE( cond.HasItems() ) );
@@ -3000,7 +3004,9 @@ void FOOTPRINT_EDIT_FRAME::setupUIConditions()
     CURRENT_EDIT_TOOL( PCB_ACTIONS::drawRadialDimension );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::drawLeader );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::setAnchor );
-    CURRENT_EDIT_TOOL( ACTIONS::gridSetOrigin );
+    mgr->SetConditions( ACTIONS::gridSetOrigin,
+                        ACTION_CONDITIONS().Check( cond.CurrentTool( ACTIONS::gridSetOrigin ) )
+                                           .Enable( SELECTION_CONDITION( haveFootprintCond ) && !cond.GridLocked() ) );
 
     CURRENT_EDIT_TOOL( PCB_ACTIONS::addConstraintCoincident );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::addConstraintPointOnLine );

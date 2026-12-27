@@ -78,6 +78,13 @@ public:
     /// Removes track segment from the selected item to the next segment
     static TOOL_ACTION unrouteSegment;
 
+    // Eagle-style tools
+    static TOOL_ACTION ripupTool;
+    static TOOL_ACTION ripupThroughVias;
+    static TOOL_ACTION changeTool;
+    static TOOL_ACTION showTool;
+    static TOOL_ACTION showByName;
+
     /// Select all connections belonging to a single net.
     static TOOL_ACTION selectNet;
 
@@ -308,6 +315,21 @@ public:
     static TOOL_ACTION routerShoveMode;
     static TOOL_ACTION routerWalkaroundMode;
     static TOOL_ACTION cycleRouterMode;
+
+    /// Shape of new tracks
+    static TOOL_ACTION routerCornerAutomatic;
+    static TOOL_ACTION routerCorner45Straight;
+    static TOOL_ACTION routerCorner45Diagonal;
+    static TOOL_ACTION routerCorner45StraightRounded;
+    static TOOL_ACTION routerCorner45DiagonalRounded;
+    static TOOL_ACTION routerCorner90Horizontal;
+    static TOOL_ACTION routerCorner90Vertical;
+    static TOOL_ACTION routerCorner90HorizontalRounded;
+    static TOOL_ACTION routerCorner90VerticalRounded;
+    static TOOL_ACTION routerCornerFreeAngle;
+
+    /// All of the above, in the order of PNS::CORNER_SHAPE
+    static const std::vector<const TOOL_ACTION*>& CornerShapes();
 
     /// Activation of the Push and Shove router (inline dragging mode)
     static TOOL_ACTION routerInlineDrag;

@@ -110,6 +110,7 @@ public:
         REQUIRE_OBTUSE_ANGLES = 0x400,  ///< Try to prevent 90-degree or acute corners in a drag
         DP_PAD_EXITS          = 0x800,  ///< fit coupled gateways for pad/via diff pair connections
         PRESERVE_SEGMENTS     = 0x1000, ///< do not remove segments from a restricted set
+        PRESERVE_ENDS         = 0x2000, ///< keep the directions in which the line starts and ends
     };
 
     OPTIMIZER( NODE* aWorld );
@@ -370,6 +371,20 @@ public:
 private:
     int m_minCorners;
     int m_angleMask;
+};
+
+
+class PRESERVE_ENDS_CONSTRAINT : public OPT_CONSTRAINT
+{
+public:
+    PRESERVE_ENDS_CONSTRAINT( NODE* aWorld ) :
+        OPT_CONSTRAINT( aWorld )
+    {
+    }
+
+    bool Check( int aVertex1, int aVertex2, const LINE* aOriginLine,
+                const SHAPE_LINE_CHAIN& aCurrentPath,
+                const SHAPE_LINE_CHAIN& aReplacement ) override;
 };
 
 

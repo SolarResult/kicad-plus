@@ -420,6 +420,7 @@ OPENGL_GAL::OPENGL_GAL( const KIGFX::VC_SETTINGS& aVcSettings, GAL_DISPLAY_OPTIO
     ufm_worldPixelSize = -1;
     ufm_screenPixelSize = -1;
     ufm_pixelSizeMultiplier = -1;
+    ufm_lineAlignMultiplier = -1;
     ufm_antialiasingOffset = -1;
     ufm_minLinePixelWidth = -1;
     ufm_fontTexture = -1;
@@ -784,6 +785,8 @@ void OPENGL_GAL::BeginDrawing()
     m_shader->SetParameter( ufm_screenPixelSize, screenPixelSize );
     double pixelSizeMultiplier = m_compositor->GetAntialiasSupersamplingFactor();
     m_shader->SetParameter( ufm_pixelSizeMultiplier, (float) pixelSizeMultiplier );
+    m_shader->SetParameter( ufm_lineAlignMultiplier,
+                            (float) m_compositor->GetAntialiasLineAlignMultiplier() );
     VECTOR2D renderingOffset = m_compositor->GetAntialiasRenderingOffset();
     renderingOffset.x *= screenPixelSize.x;
     renderingOffset.y *= screenPixelSize.y;
@@ -2887,18 +2890,26 @@ void OPENGL_GAL::EndDiffLayer()
 bool OPENGL_GAL::SetNativeCursorStyle( KICURSOR aCursor, bool aHiDPI )
 {
     // Store the current cursor type and get the wx cursor for it
-    if( !GAL::SetNativeCursorStyle( aCursor, aHiDPI ) )
+    if( m_currentNativeCursor == aCursor )
         return false;
 
-    m_currentwxCursor = CURSOR_STORE::GetCursor( m_currentNativeCursor, aHiDPI );
+    SetNativeCursor( CURSOR_STORE::GetCursor( aCursor, aHiDPI ) );
+
+    return GAL::SetNativeCursorStyle( aCursor, aHiDPI );
+}
+
+
+void OPENGL_GAL::SetNativeCursor( const WX_CURSOR_TYPE& aCursor )
+{
+    GAL::SetNativeCursor( aCursor );
+
+    m_currentwxCursor = aCursor;
 
 #if wxCHECK_VERSION( 3, 3, 0 )
     wxWindow::SetCursorBundle( m_currentwxCursor );
 #else
     wxWindow::SetCursor( m_currentwxCursor );
 #endif
-
-    return true;
 }
 
 
@@ -3312,8 +3323,12 @@ void OPENGL_GAL::skipGestureEvent( wxGestureEvent& aEvent )
 
 void OPENGL_GAL::blitCursor()
 {
-    if( !IsCursorEnabled() )
+    const bool crosshair = isCrosshairShown();
+
+    if( !crosshair && !isLandingDotShown() )
         return;
+
+    const CROSS_HAIR_MODE mode = GetCrosshairMode();
 
     m_compositor->SetBuffer( OPENGL_COMPOSITOR::DIRECT_RENDERING );
 
@@ -3321,12 +3336,12 @@ void OPENGL_GAL::blitCursor()
     VECTOR2D cursorEnd;
     VECTOR2D cursorCenter = m_cursorPosition;
 
-    if( m_crossHairMode == CROSS_HAIR_MODE::FULLSCREEN_CROSS )
+    if( mode == CROSS_HAIR_MODE::FULLSCREEN_CROSS )
     {
         cursorBegin = m_screenWorldMatrix * VECTOR2D( 0.0, 0.0 );
         cursorEnd = m_screenWorldMatrix * VECTOR2D( m_screenSize );
     }
-    else if( m_crossHairMode == CROSS_HAIR_MODE::SMALL_CROSS )
+    else if( mode == CROSS_HAIR_MODE::SMALL_CROSS )
     {
         const int cursorSize = 80;
         cursorBegin = m_cursorPosition - cursorSize / ( 2 * m_worldScale );
@@ -3352,7 +3367,11 @@ void OPENGL_GAL::blitCursor()
 
     glBegin( GL_LINES );
 
-    if( m_crossHairMode == CROSS_HAIR_MODE::FULLSCREEN_DIAGONAL )
+    if( !crosshair )
+    {
+        // Only the landing dot
+    }
+    else if( mode == CROSS_HAIR_MODE::FULLSCREEN_DIAGONAL )
     {
         // Calculate screen bounds in world coordinates
         VECTOR2D screenTopLeft = m_screenWorldMatrix * VECTOR2D( 0.0, 0.0 );
@@ -3392,6 +3411,33 @@ void OPENGL_GAL::blitCursor()
     }
 
     glEnd();
+
+    if( isLandingDotShown() )
+    {
+        // The outline keeps the dot visible on copper of about its own colour
+        const COLOR4D outline = color.GetBrightness() > 0.5 ? COLOR4D( 0, 0, 0, color.a ) : COLOR4D( 1, 1, 1, color.a );
+
+        auto disc = [&]( double aRadius, const COLOR4D& aColor )
+        {
+            const int segments = 24;
+            const double radius = aRadius / m_worldScale;
+
+            glColor4d( aColor.r, aColor.g, aColor.b, aColor.a );
+            glBegin( GL_POLYGON );
+
+            for( int ii = 0; ii < segments; ++ii )
+            {
+                const double angle = 2.0 * M_PI * ii / segments;
+                glVertex2d( m_crosshair.landingDot->x + radius * cos( angle ),
+                            m_crosshair.landingDot->y + radius * sin( angle ) );
+            }
+
+            glEnd();
+        };
+
+        disc( LANDING_DOT_RADIUS + 1.5, outline );
+        disc( LANDING_DOT_RADIUS, color );
+    }
 
     glPopMatrix();
 
@@ -3525,6 +3571,7 @@ void OPENGL_GAL::setupShaderParameters()
     ufm_worldPixelSize = m_shader->AddParameter( "u_worldPixelSize" );
     ufm_screenPixelSize = m_shader->AddParameter( "u_screenPixelSize" );
     ufm_pixelSizeMultiplier = m_shader->AddParameter( "u_pixelSizeMultiplier" );
+    ufm_lineAlignMultiplier = m_shader->AddParameter( "u_lineAlignMultiplier" );
     ufm_antialiasingOffset = m_shader->AddParameter( "u_antialiasingOffset" );
     ufm_minLinePixelWidth = m_shader->AddParameter( "u_minLinePixelWidth" );
 }

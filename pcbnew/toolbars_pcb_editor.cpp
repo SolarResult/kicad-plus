@@ -23,6 +23,8 @@
 #include <memory>
 #include <string>
 
+#include <algorithm>
+
 #include <advanced_config.h>
 #include <api/api_plugin_manager.h>
 #include <bitmaps.h>
@@ -55,6 +57,7 @@
 #include <tools/pcb_actions.h>
 #include <tools/pcb_selection_tool.h>
 #include <widgets/appearance_controls.h>
+#include <widgets/corner_shape_selector.h>
 #include <widgets/pcb_design_block_pane.h>
 #include <widgets/layer_box_selector.h>
 #include <widgets/layer_presentation.h>
@@ -133,6 +136,61 @@ ACTION_TOOLBAR_CONTROL PCB_ACTION_TOOLBAR_CONTROLS::currentVariant( "control.PCB
                                                                     _( "Control to select the current variant" ),
                                                                     { FRAME_PCB_EDITOR } );
 
+ACTION_TOOLBAR_CONTROL PCB_ACTION_TOOLBAR_CONTROLS::cornerShape( "control.PCBCornerShape",
+                                                                 _( "Track corner selector" ),
+                                                                 _( "Control to select the corners of new tracks" ),
+                                                                 { FRAME_PCB_EDITOR } );
+
+
+/// The buttons for the shape of new tracks and for what the router does with obstacles.
+static std::vector<TOOLBAR_ITEM> routerItems()
+{
+    return { TOOLBAR_ITEM( TOOLBAR_ITEM_TYPE::CONTROL, PCB_ACTION_TOOLBAR_CONTROLS::cornerShape.GetName() ),
+             TOOLBAR_ITEM( TOOLBAR_ITEM_TYPE::TOOL, PCB_ACTIONS::routerHighlightMode.GetName() ),
+             TOOLBAR_ITEM( TOOLBAR_ITEM_TYPE::TOOL, PCB_ACTIONS::routerShoveMode.GetName() ),
+             TOOLBAR_ITEM( TOOLBAR_ITEM_TYPE::TOOL, PCB_ACTIONS::routerWalkaroundMode.GetName() ) };
+}
+
+
+void PCB_EDIT_TOOLBAR_SETTINGS::addPlusItems( int aFileVersion )
+{
+    // The release that introduced them
+    constexpr int routerItemsVersion = 4;
+
+    m_plusVersion = std::max( aFileVersion, routerItemsVersion );
+
+    auto it = m_toolbars.find( TOOLBAR_LOC::TOP_AUX );
+
+    // A toolbar that wasn't customized follows the defaults
+    if( aFileVersion >= routerItemsVersion || it == m_toolbars.end() )
+        return;
+
+    std::vector<TOOLBAR_ITEM>& items = it->second.m_toolbarItems;
+    std::vector<TOOLBAR_ITEM>  missing;
+
+    for( const TOOLBAR_ITEM& item : routerItems() )
+    {
+        // The user may have added the router modes already
+        if( std::none_of( items.begin(), items.end(),
+                          [&]( const TOOLBAR_ITEM& aItem )
+                          {
+                              return aItem.m_Type == item.m_Type && aItem.m_ActionName == item.m_ActionName
+                                     && aItem.m_ControlName == item.m_ControlName;
+                          } ) )
+        {
+            missing.push_back( item );
+        }
+    }
+
+    if( missing.empty() )
+        return;
+
+    if( !items.empty() )
+        items.emplace_back( TOOLBAR_ITEM_TYPE::SEPARATOR );
+
+    items.insert( items.end(), missing.begin(), missing.end() );
+}
+
 
 std::optional<TOOLBAR_CONFIGURATION> PCB_EDIT_TOOLBAR_SETTINGS::DefaultToolbarConfig( TOOLBAR_LOC aToolbar )
 {
@@ -156,6 +214,7 @@ std::optional<TOOLBAR_CONFIGURATION> PCB_EDIT_TOOLBAR_SETTINGS::DefaultToolbarCo
                       return menu;
                   } )
               .AppendAction( ACTIONS::toggleGridOverrides )
+              .AppendAction( ACTIONS::toggleGridLock )
               .AppendAction( PCB_ACTIONS::togglePolarCoords )
               .AppendGroup( TOOLBAR_GROUP_CONFIG( _( "Units" ) )
                             .AddAction( ACTIONS::millimetersUnits )
@@ -211,6 +270,22 @@ std::optional<TOOLBAR_CONFIGURATION> PCB_EDIT_TOOLBAR_SETTINGS::DefaultToolbarCo
                             .AddAction( ACTIONS::selectSetRect )
                             .AddAction( ACTIONS::selectSetLasso ) )
               .AppendAction( PCB_ACTIONS::localRatsnestTool );
+
+        config.AppendSeparator()
+              .AppendAction( PCB_ACTIONS::ripupTool )
+              .WithContextMenu(
+                  []( TOOL_MANAGER* aMgr ) -> std::unique_ptr<ACTION_MENU>
+                  {
+                      PCB_SELECTION_TOOL* selTool = aMgr->GetTool<PCB_SELECTION_TOOL>();
+                      std::unique_ptr<ACTION_MENU> menu =
+                              std::make_unique<ACTION_MENU>( false, selTool );
+
+                      menu->Add( PCB_ACTIONS::ripupThroughVias, ACTION_MENU::CHECK );
+
+                      return menu;
+                  } )
+              .AppendAction( PCB_ACTIONS::changeTool )
+              .AppendAction( PCB_ACTIONS::showTool );
 
         config.AppendSeparator()
               .AppendAction( PCB_ACTIONS::placeFootprint )
@@ -416,6 +491,11 @@ std::optional<TOOLBAR_CONFIGURATION> PCB_EDIT_TOOLBAR_SETTINGS::DefaultToolbarCo
         config.AppendSeparator()
               .AppendControl( ACTION_TOOLBAR_CONTROLS::overrideLocks );
 
+        config.AppendSeparator();
+
+        for( const TOOLBAR_ITEM& item : routerItems() )
+            config.m_toolbarItems.push_back( item );
+
         break;
     }
 
@@ -504,6 +584,21 @@ void PCB_EDIT_FRAME::configureToolbars()
 
     RegisterCustomToolbarControlFactory( PCB_ACTION_TOOLBAR_CONTROLS::currentVariant, variantSelectionCtrlFactory );
 
+    // Button to display and choose the shape of new tracks
+    auto cornerShapeFactory =
+            [this]( ACTION_TOOLBAR* aToolbar )
+            {
+                if( !m_SelCornerShape )
+                {
+                    m_SelCornerShape = new CORNER_SHAPE_SELECTOR( aToolbar, ID_AUX_TOOLBAR_PCB_CORNER_SHAPE,
+                                                                  m_toolManager, PCB_ACTIONS::CornerShapes() );
+                }
+
+                aToolbar->Add( m_SelCornerShape );
+            };
+
+    RegisterCustomToolbarControlFactory( PCB_ACTION_TOOLBAR_CONTROLS::cornerShape, cornerShapeFactory );
+
     // IPC/Scripting plugin control
     // TODO (ISM): Clean this up to make IPC actions just normal tool actions to get rid of this entire
     // control
@@ -534,6 +629,7 @@ void PCB_EDIT_FRAME::ClearToolbarControl( int aId )
     case ID_AUX_TOOLBAR_PCB_VIA_SIZE:       m_SelViaSizeBox = nullptr;      break;
     case ID_AUX_TOOLBAR_PCB_VIA_STACK: m_SelViaStackBox = nullptr; break;
     case ID_AUX_TOOLBAR_PCB_VARIANT_SELECT: m_CurrentVariantCtrl = nullptr; break;
+    case ID_AUX_TOOLBAR_PCB_CORNER_SHAPE:   m_SelCornerShape = nullptr;     break;
     }
 }
 
@@ -952,6 +1048,15 @@ void PCB_EDIT_FRAME::OnUpdateSelectViaSize( wxUpdateUIEvent& aEvent )
         if( m_SelViaSizeBox->GetSelection() != sel )
             m_SelViaSizeBox->SetSelection( sel );
     }
+}
+
+
+void PCB_EDIT_FRAME::OnUpdateCornerShape( wxUpdateUIEvent& aEvent )
+{
+    ROUTER_TOOL* tool = m_toolManager->GetTool<ROUTER_TOOL>();
+
+    if( tool && m_SelCornerShape )
+        m_SelCornerShape->SetSelection( tool->GetCornerShape() );
 }
 
 

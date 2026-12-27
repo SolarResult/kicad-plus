@@ -879,7 +879,9 @@ void SCH_EDIT_FRAME::setupUIConditions()
     mgr->SetConditions( SCH_ACTIONS::showDesignBlockPanel, CHECK( designBlockCond ) );
     mgr->SetConditions( SCH_ACTIONS::showRemoteSymbolPanel, CHECK( remoteSymbolCond ) );
     mgr->SetConditions( ACTIONS::toggleGrid,               CHECK( cond.GridVisible() ) );
-    mgr->SetConditions( ACTIONS::toggleGridOverrides,      CHECK( cond.GridOverrides() ) );
+    mgr->SetConditions( ACTIONS::toggleGridOverrides,      ACTION_CONDITIONS().Check( cond.GridOverrides() )
+                                                                              .Enable( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::toggleGridLock,           CHECK( cond.GridLocked() ) );
 
     mgr->SetConditions( ACTIONS::cut,                 ENABLE( hasElements ) );
     mgr->SetConditions( ACTIONS::copy,                ENABLE( hasElements ) );

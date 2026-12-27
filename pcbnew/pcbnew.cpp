@@ -61,6 +61,7 @@
 #include <dialogs/panel_grid_settings.h>
 #include <panel_display_options.h>
 #include <panel_edit_options.h>
+#include <panel_plus_options.h>
 #include <panel_project_defaults.h>
 #include <dialogs/panel_snapping.h>
 #include <panel_fp_editor_field_defaults.h>
@@ -576,6 +577,9 @@ static struct IFACE : public KIFACE_BASE, public UNITS_PROVIDER
 
             return new PANEL_EDIT_OPTIONS( aParent, this, frame, false );
         }
+
+        case PANEL_PCB_PLUS_OPTIONS:
+            return new PANEL_PLUS_OPTIONS( aParent );
 
         case PANEL_PCB_COLORS:
         {

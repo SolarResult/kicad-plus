@@ -72,6 +72,7 @@
 #include <project.h>
 #include <wx/event.h>
 #include <widgets/ui_common.h>
+#include <widgets/wx_infobar.h>
 #include <widgets/search_pane.h>
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
@@ -407,6 +408,7 @@ void EDA_DRAW_FRAME::UpdateGridSelectBox()
     m_gridSelectBox->Append( _( "Edit Grids..." ) );
 
     m_gridSelectBox->SetSelection( GetWindowSettings( config() )->grid.last_size_idx );
+    m_gridSelectBox->Enable( !GetWindowSettings( config() )->grid.locked );
 }
 
 
@@ -424,6 +426,11 @@ void EDA_DRAW_FRAME::OnUpdateSelectGrid( wxUpdateUIEvent& aEvent )
 
     if( idx != m_gridSelectBox->GetSelection() )
         m_gridSelectBox->SetSelection( idx );
+
+    bool enable = !GetWindowSettings( config() )->grid.locked;
+
+    if( enable != m_gridSelectBox->IsThisEnabled() )
+        m_gridSelectBox->Enable( enable );
 }
 
 
@@ -512,6 +519,10 @@ void EDA_DRAW_FRAME::OnSelectGrid( wxCommandEvent& event )
     else
     {
         m_toolManager->RunAction( ACTIONS::gridPreset, idx );
+
+        // If the grid is locked then the change was refused, so re-check the current grid.
+        wxUpdateUIEvent dummy;
+        OnUpdateSelectGrid( dummy );
     }
 
     UpdateStatusBar();
@@ -581,6 +592,50 @@ void EDA_DRAW_FRAME::SetGridOverrides( bool aOverride )
     wxCHECK( config(), /* void */ );
 
     GetWindowSettings( config() )->grid.overrides_enabled = aOverride;
+}
+
+
+bool EDA_DRAW_FRAME::IsGridLocked()
+{
+    // Not every frame has a config at all times, and no config means nothing to lock
+    if( !config() )
+        return false;
+
+    return GetWindowSettings( config() )->grid.locked;
+}
+
+
+void EDA_DRAW_FRAME::SetGridLocked( bool aLocked )
+{
+    wxCHECK( config(), /* void */ );
+
+    GetWindowSettings( config() )->grid.locked = aLocked;
+
+    // Enable/disable the grid selector (if any)
+    wxUpdateUIEvent dummy;
+    OnUpdateSelectGrid( dummy );
+}
+
+
+void EDA_DRAW_FRAME::ShowGridLockedMsg()
+{
+    if( WX_INFOBAR* infobar = GetInfoBar() )
+        infobar->ShowMessageFor( _( "Grid is locked" ), 3000, wxICON_INFORMATION );
+}
+
+
+void EDA_DRAW_FRAME::HandleDisabledHotkey( const TOOL_ACTION& aAction )
+{
+    if( !IsGridLocked() )
+        return;
+
+    if( aAction == ACTIONS::toggleGridOverrides
+        || aAction == ACTIONS::gridOrigin
+        || aAction == ACTIONS::gridSetOrigin
+        || aAction == ACTIONS::gridResetOrigin )
+    {
+        ShowGridLockedMsg();
+    }
 }
 
 

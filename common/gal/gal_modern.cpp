@@ -4318,35 +4318,44 @@ void GAL_MODERN::PopulateCursorUBO( FRAME_DRAW_DESC& aDesc ) const
     float h = std::fmax( static_cast<float>( m_screenHeight ), 1.0f );
     bool  flipY = RhiBackendNeedsYFlip( m_deviceProxy.GetBackend() );
 
-    VECTOR2D cursorScreen = m_worldScreenMatrix * m_cursorPosition;
-    aDesc.cursorUBO.cursorPos[0] = static_cast<float>( cursorScreen.x / ( w * 0.5 ) - 1.0 );
-    float ndcY = static_cast<float>( 1.0 - cursorScreen.y / ( h * 0.5 ) );
-    aDesc.cursorUBO.cursorPos[1] = flipY ? -ndcY : ndcY;
+    auto toNdc = [&]( float* aDest, const VECTOR2D& aWorld )
+    {
+        VECTOR2D screen = m_worldScreenMatrix * aWorld;
+        float    ndcY = static_cast<float>( 1.0 - screen.y / ( h * 0.5 ) );
+
+        aDest[0] = static_cast<float>( screen.x / ( w * 0.5 ) - 1.0 );
+        aDest[1] = flipY ? -ndcY : ndcY;
+    };
+
+    toNdc( aDesc.cursorUBO.cursorPos, m_cursorPosition );
     aDesc.cursorUBO.viewport[0]  = w * m_dpiScale;
     aDesc.cursorUBO.viewport[1]  = h * m_dpiScale;
     // Dimmed while no tool has asked for it and it shows only because it is always shown
     const COLOR4D cursorColor = getCursorColor();
 
     toFloat4( aDesc.cursorUBO.crosshairColor, cursorColor );
-    aDesc.cursorUBO.snapColor[0] = 1.0f;
-    aDesc.cursorUBO.snapColor[1] = 1.0f;
-    aDesc.cursorUBO.snapColor[2] = 1.0f;
-    aDesc.cursorUBO.snapColor[3] = 1.0f;
+    toFloat4( aDesc.cursorUBO.snapColor, cursorColor );
     aDesc.cursorUBO.crosshairWidth = 1.0f;
-    aDesc.cursorUBO.snapRadius     = 5.0f;
-    aDesc.cursorUBO.showSnap       = 0;
+    aDesc.cursorUBO.snapRadius     = LANDING_DOT_RADIUS * m_dpiScale;
+    aDesc.cursorUBO.showSnap       = isLandingDotShown() ? 1 : 0;
 
-    switch( m_crossHairMode )
+    if( isLandingDotShown() )
+        toNdc( aDesc.cursorUBO.snapPos, *m_crosshair.landingDot );
+
+    switch( GetCrosshairMode() )
     {
     case CROSS_HAIR_MODE::SMALL_CROSS:         aDesc.cursorUBO.cursorType = 0; break;
     case CROSS_HAIR_MODE::FULLSCREEN_CROSS:    aDesc.cursorUBO.cursorType = 1; break;
     case CROSS_HAIR_MODE::FULLSCREEN_DIAGONAL: aDesc.cursorUBO.cursorType = 2; break;
     }
 
+    if( !isCrosshairShown() )
+        aDesc.cursorUBO.cursorType = 3;
+
     aDesc.cursorUBO.cursorSize = 80.0f;
 
     // No cursor while no tool has asked for one and it is not always shown
-    aDesc.drawCursor = IsCursorEnabled();
+    aDesc.drawCursor = isCrosshairShown() || isLandingDotShown();
 }
 
 

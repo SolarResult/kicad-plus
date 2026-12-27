@@ -18,6 +18,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <core/json_serializers.h>
 #include <wildcards_and_files_ext.h>
 #include <common.h>
 #include <env_vars.h>
@@ -1094,6 +1095,13 @@ int KICAD_MANAGER_CONTROL::Execute( const TOOL_EVENT& aEvent )
 }
 
 
+int KICAD_MANAGER_CONTROL::CheckForUpdates( const TOOL_EVENT& aEvent )
+{
+    m_frame->CheckForUpdates( true );
+    return 0;
+}
+
+
 int KICAD_MANAGER_CONTROL::ShowPluginManager( const TOOL_EVENT& aEvent )
 {
     if( KIPLATFORM::POLICY::GetPolicyBool( POLICY_KEY_PCM ) == KIPLATFORM::POLICY::PBOOL::DISABLED )
@@ -1189,5 +1197,6 @@ void KICAD_MANAGER_CONTROL::setTransitions()
     Go( &KICAD_MANAGER_CONTROL::Execute,            KICAD_MANAGER_ACTIONS::editOtherSch.MakeEvent() );
     Go( &KICAD_MANAGER_CONTROL::Execute,            KICAD_MANAGER_ACTIONS::editOtherPCB.MakeEvent() );
 
+    Go( &KICAD_MANAGER_CONTROL::CheckForUpdates,    KICAD_MANAGER_ACTIONS::checkForUpdates.MakeEvent() );
     Go( &KICAD_MANAGER_CONTROL::ShowPluginManager,  KICAD_MANAGER_ACTIONS::showPluginManager.MakeEvent() );
 }

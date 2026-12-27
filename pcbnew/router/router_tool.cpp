@@ -46,6 +46,8 @@ using namespace std::placeholders;
 #include <pcb_edit_frame.h>
 #include <pcb_track.h>
 #include <pcbnew_id.h>
+#include <pcbnew_settings.h>
+#include <track_stub.h>
 #include <dialogs/dialog_pns_settings.h>
 #include <dialogs/dialog_pns_diff_pair_dimensions.h>
 #include <dialogs/dialog_track_via_size.h>
@@ -56,6 +58,7 @@ using namespace std::placeholders;
 #include <wildcards_and_files_ext.h>
 #include <confirm.h>
 #include <kidialog.h>
+#include <status_popup.h>
 #include <widgets/wx_infobar.h>
 #include <widgets/appearance_controls.h>
 #include <connectivity/connectivity_data.h>
@@ -327,7 +330,7 @@ static const TOOL_ACTION ACT_SwitchCornerModeToNext( TOOL_ACTION_ARGS()
         .Scope( AS_CONTEXT )
         .DefaultHotkey( MD_CTRL + '/' )
         .FriendlyName( _( "Track Corner Mode Switch" ) )
-        .Tooltip( _( "Switches between sharp/rounded and 45°/90° corners when routing tracks." ) )
+        .Tooltip( _( "Switches between sharp/rounded 45°/90° corners and free angle when routing tracks." ) )
         .Icon( BITMAPS::switch_corner_rounding_shape ) );
 
 // hotkeys W and Shift+W  are used to switch to track width changes
@@ -358,6 +361,12 @@ static const TOOL_ACTION ACT_SwitchCornerModeArc90( TOOL_ACTION_ARGS()
         .DefaultHotkey( MD_ALT + 'W' )
         .FriendlyName( _( "Track Corner Mode Arc 90" ) )
         .Tooltip( _( "Switch to arc 90° corner when routing tracks." ) ) );
+
+static const TOOL_ACTION ACT_SwitchCornerModeFreeAngle( TOOL_ACTION_ARGS()
+        .Name( "pcbnew.InteractiveRouter.SwitchRoundingFreeAngle" )
+        .Scope( AS_CONTEXT )
+        .FriendlyName( _( "Track Corner Mode Free Angle" ) )
+        .Tooltip( _( "Switch to straight tracks at any angle when routing tracks." ) ) );
 
 #undef _
 #define _(s) wxGetTranslation((s))
@@ -730,32 +739,55 @@ bool ROUTER_TOOL::Init()
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeArc45, SELECTION_CONDITIONS::ShowAlways );
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerMode90, SELECTION_CONDITIONS::ShowAlways );
     submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeArc90, SELECTION_CONDITIONS::ShowAlways );
+    submenuCornerMode->AddCheckItem( ACT_SwitchCornerModeFreeAngle, SELECTION_CONDITIONS::ShowAlways );
 
     menu.AddMenu( submenuCornerMode );
 
     // Manage check/uncheck marks in this submenu items
-    auto cornerMode45Cond =
-        [this]( const SELECTION& )
+    auto freeAngle =
+        [this]()
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_45;
+            return m_router->SupportsFreeAngle() && m_router->Settings().GetFreeAngleMode();
+        };
+
+    auto cornerMode45Cond =
+        [this, freeAngle]( const SELECTION& )
+        {
+            return !freeAngle()
+                    && m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_45;
         };
 
     auto cornerMode90Cond =
-        [this]( const SELECTION& )
+        [this, freeAngle]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_90;
+            return !freeAngle()
+                    && m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::MITERED_90;
         };
 
     auto cornerModeArc45Cond =
-        [this]( const SELECTION& )
+        [this, freeAngle]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_45;
+            return !freeAngle()
+                    && m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_45;
         };
 
     auto cornerModeArc90Cond =
+        [this, freeAngle]( const SELECTION& )
+        {
+            return !freeAngle()
+                    && m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_90;
+        };
+
+    auto cornerModeFreeAngleCond =
+        [freeAngle]( const SELECTION& )
+        {
+            return freeAngle();
+        };
+
+    auto freeAngleSupportedCond =
         [this]( const SELECTION& )
         {
-            return m_router->Settings().GetCornerMode() == DIRECTION_45::CORNER_MODE::ROUNDED_90;
+            return m_router->SupportsFreeAngle();
         };
 
 #define CHECK( x )  ACTION_CONDITIONS().Check( x )
@@ -763,6 +795,9 @@ bool ROUTER_TOOL::Init()
     mgr->SetConditions( ACT_SwitchCornerMode90,       CHECK( cornerMode90Cond ) );
     mgr->SetConditions( ACT_SwitchCornerModeArc45,    CHECK( cornerModeArc45Cond ) );
     mgr->SetConditions( ACT_SwitchCornerModeArc90,    CHECK( cornerModeArc90Cond ) );
+    mgr->SetConditions( ACT_SwitchCornerModeFreeAngle,
+                        ACTION_CONDITIONS().Check( cornerModeFreeAngleCond )
+                                           .Enable( freeAngleSupportedCond ) );
 
     // Claim the spreading keys in spread mode only, or E never reaches PCB_ACTIONS::properties
     // and the track and via size dialog stops opening while routing.
@@ -799,6 +834,11 @@ bool ROUTER_TOOL::Init()
 
 void ROUTER_TOOL::Reset( RESET_REASON aReason )
 {
+    // The board may be another one by now
+    m_stubStatus.reset();
+    m_stubHighlighted = false;
+    m_stub.clear();
+
     if( aReason == RUN )
         TOOL_BASE::Reset( aReason );
     else
@@ -998,52 +1038,65 @@ void ROUTER_TOOL::handleCommonEvents( TOOL_EVENT& aEvent )
 
 int ROUTER_TOOL::handlePnSCornerModeChange( const TOOL_EVENT& aEvent )
 {
-    bool asChanged = false;
+    PNS::ROUTING_SETTINGS& settings = m_router->Settings();
 
-    if( aEvent.IsAction( &ACT_SwitchCornerModeToNext ) )
+    auto setCornerMode =
+            [&]( DIRECTION_45::CORNER_MODE aMode )
+            {
+                settings.SetCornerMode( aMode );
+
+                // Differential pairs don't use free angle, so leave the user's choice for single
+                // tracks alone.
+                if( m_router->SupportsFreeAngle() )
+                    settings.SetFreeAngleMode( false );
+            };
+
+    if( aEvent.IsAction( &ACT_SwitchCornerMode45 ) )
     {
-        DIRECTION_45::CORNER_MODE curr_mode = m_router->Settings().GetCornerMode();
-
-        if( curr_mode == DIRECTION_45::CORNER_MODE::MITERED_45 )
-            m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_45 );
-        else if( curr_mode == DIRECTION_45::CORNER_MODE::ROUNDED_45 )
-            m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_90 );
-        else if( curr_mode == DIRECTION_45::CORNER_MODE::MITERED_90 )
-            m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_90 );
-        else if( curr_mode == DIRECTION_45::CORNER_MODE::ROUNDED_90 )
-            m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_45 );
-
-        asChanged = true;
-    }
-    else if( aEvent.IsAction( &ACT_SwitchCornerMode45 ) )
-    {
-        m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_45 );
-        asChanged = true;
+        setCornerMode( DIRECTION_45::CORNER_MODE::MITERED_45 );
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerModeArc45 ) )
     {
-        m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_45 );
-        asChanged = true;
+        setCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_45 );
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerMode90 ) )
     {
-        m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::MITERED_90 );
-        asChanged = true;
+        setCornerMode( DIRECTION_45::CORNER_MODE::MITERED_90 );
     }
     else if( aEvent.IsAction( &ACT_SwitchCornerModeArc90 ) )
     {
-        m_router->Settings().SetCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_90 );
-        asChanged = true;
+        setCornerMode( DIRECTION_45::CORNER_MODE::ROUNDED_90 );
+    }
+    else if( aEvent.IsAction( &ACT_SwitchCornerModeFreeAngle ) )
+    {
+        if( !m_router->SupportsFreeAngle() )
+            return 0;
+
+        settings.SetFreeAngleMode( true );
+    }
+    else
+    {
+        // ACT_SwitchCornerModeToNext
+        m_router->ToggleCornerMode();
     }
 
-    if( asChanged )
-    {
-        UpdateMessagePanel();
-        updateEndItem( aEvent );
-        m_router->Move( m_endSnapPoint, m_endItem );        // refresh
-    }
+    UpdateMessagePanel();
+    updateEndItem( aEvent );
+    m_router->Move( m_endSnapPoint, m_endItem );        // refresh
 
     return 0;
+}
+
+
+void ROUTER_TOOL::nextCornerShape( const TOOL_EVENT& aEvent )
+{
+    const PCBNEW_SETTINGS* cfg = frame()->GetPcbNewSettings();
+
+    m_router->NextCornerShape( cfg->m_Plus.m_RightClick == PLUS_SETTINGS::RIGHT_CLICK::FLIP );
+
+    UpdateMessagePanel();
+    updateEndItem( aEvent );
+    m_router->Move( m_endSnapPoint, m_endItem );        // refresh
 }
 
 
@@ -1819,12 +1872,14 @@ bool ROUTER_TOOL::finishInteractive()
 }
 
 
-void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
+bool ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
 {
+    bool finished = false;
+
     m_router->ClearViewDecorations();
 
     if( !prepareInteractive( aStartPosition ) )
-        return;
+        return false;
 
     auto setCursor =
             [&]()
@@ -1901,6 +1956,8 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
 
             if( m_router->Finish() )
             {
+                finished = true;
+
                 // When we're routing a group of signals automatically we want
                 // to break up the undo stack every time we have to manually route
                 // so the user gets nice checkpoints. Remove the APPEND_UNDO flag.
@@ -1956,10 +2013,21 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             recordPendingStackViaPos();
 
             if( m_router->FixRoute( m_endSnapPoint, m_endItem, false, forceCommit ) )
+            {
+                finished = true;
                 break;
+            }
 
             if( !m_router->IsPlacingVia() )
                 m_stackDropAwaitingVia = false;
+
+            // A free angle track is not fixed if there's no room for its via.  We're still placing
+            // the same via then, so stay on the current layer.
+            if( m_router->SupportsFreeAngle() && m_router->Settings().GetFreeAngleMode()
+                && m_router->IsPlacingVia() )
+            {
+                needLayerSwitch = false;
+            }
 
             if( needLayerSwitch )
             {
@@ -1994,6 +2062,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         else if( evt->IsAction( &ACT_SwitchPosture ) )
         {
             m_router->FlipPosture();
+            UpdateMessagePanel();
             updateEndItem( *evt );
             m_router->Move( m_endSnapPoint, m_endItem );        // refresh
         }
@@ -2016,7 +2085,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             bool forceFinish = true;
             bool forceCommit = false;
 
-            m_router->FixRoute( m_endSnapPoint, m_endItem, forceFinish, forceCommit );
+            finished = m_router->FixRoute( m_endSnapPoint, m_endItem, forceFinish, forceCommit );
             break;
         }
         else if( evt->IsCancelInteractive() || evt->IsAction( &PCB_ACTIONS::cancelCurrentItem )
@@ -2037,9 +2106,13 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             wxFAIL;
             break;
         }
-        else if( evt->IsClick( BUT_RIGHT ) )
+        else if( evt->IsClick( BUT_RIGHT ) || evt->IsDblClick( BUT_RIGHT ) )
         {
-            m_menu->ShowContextMenu( selection() );
+            // The context menu key sends a right-click with a parameter
+            if( evt->Modifier( MD_CTRL ) || evt->HasParameter() )
+                m_menu->ShowContextMenu( selection() );
+            else
+                nextCornerShape( *evt );  // Rapid right-clicks arrive as double-clicks
         }
         // TODO: It'd be nice to be able to say "don't allow any non-trivial editing actions",
         // but we don't at present have that, so we just knock out some of the egregious ones.
@@ -2053,6 +2126,9 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
         }
     }
 
+    if( finished && !m_router->GetCurrentNets().empty() )
+        m_finishedNetCode = m_iface->GetNetCode( m_router->GetCurrentNets()[0] );
+
     m_router->CommitRouting();
     // Reset to normal for next route
     m_iface->SetCommitFlags( 0 );
@@ -2062,6 +2138,143 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
     // The PNS world is now torn down, so it is safe to add a queued staggered stack to the board.
     if( m_pendingViaStack )
         commitPendingViaStack();
+
+    return finished;
+}
+
+
+void ROUTER_TOOL::findStub( const ROUTING_SNAPSHOT& aBefore, int aNetCode )
+{
+    const PLUS_SETTINGS& plus = frame()->GetPcbNewSettings()->m_Plus;
+    const TRACK_STUB     stub = FindTrackStub( board(), aBefore, aNetCode,
+                                               pcbIUScale.mmToIU( plus.m_StubDistanceMM ) );
+
+    if( stub.Empty() )
+        return;
+
+    for( const PCB_TRACK* track : stub.m_Tracks )
+        m_stub.push_back( track->m_Uuid );
+
+    m_stubStatus = std::make_unique<STATUS_TEXT_POPUP>( frame() );
+
+    if( plus.m_StubMode == PLUS_SETTINGS::STUB_MODE::AUTOMATIC )
+    {
+        highlightStub();
+    }
+    else
+    {
+        m_stubStatus->SetText( _( "Leftover stub: Enter to mark it" ) );
+        m_stubStatus->PopupFor( 2000 );
+        m_stubStatus->Move( KIPLATFORM::UI::GetMousePosition() + wxPoint( 20, 20 ) );
+    }
+}
+
+
+void ROUTER_TOOL::highlightStub()
+{
+    PCB_SELECTION_TOOL* selectionTool = m_toolMgr->GetTool<PCB_SELECTION_TOOL>();
+
+    for( const KIID& id : m_stub )
+    {
+        if( BOARD_ITEM* item = board()->ResolveItem( id, true ) )
+            selectionTool->BrightenItem( item );
+    }
+
+    m_stubHighlighted = true;
+    m_stubStatus->SetText( _( "Leftover stub: Delete to remove it" ) );
+    m_stubStatus->PopupFor( 2000 );
+    m_stubStatus->Move( KIPLATFORM::UI::GetMousePosition() + wxPoint( 20, 20 ) );
+    frame()->GetCanvas()->Refresh();
+}
+
+
+void ROUTER_TOOL::removeStub()
+{
+    BOARD_COMMIT            commit( frame() );
+    const std::vector<KIID> ids = m_stub;
+
+    // Not while it is brightened, or it would come back like that after an undo
+    dropStub();
+
+    for( const KIID& id : ids )
+    {
+        if( BOARD_ITEM* item = board()->ResolveItem( id, true ) )
+            commit.Remove( item );
+    }
+
+    // This may be one of the removed tracks
+    m_startItem = nullptr;
+
+    commit.Push( _( "Remove Stub" ) );
+}
+
+
+void ROUTER_TOOL::dropStub()
+{
+    m_stubStatus.reset();
+
+    if( m_stubHighlighted )
+    {
+        PCB_SELECTION_TOOL* selectionTool = m_toolMgr->GetTool<PCB_SELECTION_TOOL>();
+
+        for( const KIID& id : m_stub )
+        {
+            if( BOARD_ITEM* item = board()->ResolveItem( id, true ) )
+                selectionTool->UnbrightenItem( item );
+        }
+
+        frame()->GetCanvas()->Refresh();
+    }
+
+    m_stubHighlighted = false;
+    m_stub.clear();
+}
+
+
+bool ROUTER_TOOL::handleStubEvent( const TOOL_EVENT& aEvent )
+{
+    if( m_stub.empty() )
+        return false;
+
+    // Looking around is fine, and so is what is sent as a result of finishing the track
+    if( aEvent.IsMotion() || aEvent.Category() == TC_VIEW || aEvent.IsAction( &ACTIONS::refreshPreview )
+        || aEvent.IsAction( &PCB_ACTIONS::rehatchShapes ) || aEvent.IsAction( &PCB_ACTIONS::zoneFillDirty )
+        || aEvent.IsAction( &PCB_ACTIONS::layerChanged ) || aEvent.IsKeyPressed()
+        || aEvent.Action() == TA_MODEL_CHANGE )
+    {
+        return false;
+    }
+
+    // Enter is also the hotkey for a click
+    if( aEvent.IsAction( &ACTIONS::cursorClick ) && !m_stubHighlighted )
+    {
+        highlightStub();
+        return true;
+    }
+
+    if( m_stubHighlighted )
+    {
+        if( aEvent.IsAction( &ACTIONS::doDelete ) || aEvent.IsAction( &PCB_ACTIONS::routerUndoLastSegment ) )
+        {
+            removeStub();
+            return true;
+        }
+
+        if( aEvent.IsCancelInteractive() )
+        {
+            dropStub();
+            return true;
+        }
+    }
+
+    if( aEvent.IsCancelInteractive() || aEvent.IsActivate() || aEvent.IsMouseDown() || aEvent.IsClick()
+        || aEvent.IsDblClick() || aEvent.IsDrag() || aEvent.IsUndoRedo()
+        || aEvent.Category() == TC_COMMAND )
+    {
+        dropStub();
+    }
+
+    return false;
 }
 
 
@@ -2125,6 +2338,25 @@ int ROUTER_TOOL::CycleRouterMode( const TOOL_EVENT& aEvent )
     UpdateMessagePanel();
 
     return 0;
+}
+
+
+int ROUTER_TOOL::ChangeCornerShape( const TOOL_EVENT& aEvent )
+{
+    m_router->Settings().SetCornerShape( aEvent.Parameter<PNS::CORNER_SHAPE>() );
+    UpdateMessagePanel();
+
+    // The mouse is probably at the toolbar, so keep the end where it was
+    if( m_router->GetState() == PNS::ROUTER::ROUTE_TRACK )
+        m_router->Move( m_endSnapPoint, m_endItem );
+
+    return 0;
+}
+
+
+PNS::CORNER_SHAPE ROUTER_TOOL::GetCornerShape()
+{
+    return m_router->Settings().GetCornerShape();
 }
 
 
@@ -2674,7 +2906,11 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
         if( !evt->IsDrag() )
             setCursor();
 
-        if( evt->IsCancelInteractive() )
+        if( handleStubEvent( *evt ) )
+        {
+            continue;
+        }
+        else if( evt->IsCancelInteractive() )
         {
             break;
         }
@@ -2729,7 +2965,25 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
             updateStartItem( *evt );
 
             if( evt->HasPosition() )
-                performRouting( evt->Position() );
+            {
+                std::optional<ROUTING_SNAPSHOT> before;
+
+                if( mode == PNS::PNS_MODE_ROUTE_SINGLE
+                    && frame->GetPcbNewSettings()->m_Plus.m_StubMode != PLUS_SETTINGS::STUB_MODE::OFF )
+                {
+                    before.emplace( board() );
+                }
+
+                m_router->SetKeepDeadEnds( before.has_value() );
+                m_finishedNetCode = 0;
+
+                bool finished = performRouting( evt->Position() );
+
+                m_router->SetKeepDeadEnds( false );
+
+                if( finished && before )
+                    findStub( *before, m_finishedNetCode );
+            }
         }
         else if( evt->IsAction( &ACT_PlaceThroughVia ) )
         {
@@ -2761,6 +3015,8 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
         if( m_cancelled )
             break;
     }
+
+    dropStub();
 
     // Store routing settings till the next invocation
     m_savedSizes = m_router->Sizes();
@@ -3825,7 +4081,7 @@ void ROUTER_TOOL::UpdateMessagePanel()
 
         wxString cornerMode;
 
-        if( m_router->Settings().GetFreeAngleMode() )
+        if( m_router->SupportsFreeAngle() && m_router->Settings().GetFreeAngleMode() )
         {
             cornerMode = _( "Free-angle" );
         }
@@ -3838,6 +4094,22 @@ void ROUTER_TOOL::UpdateMessagePanel()
             case DIRECTION_45::CORNER_MODE::MITERED_90: cornerMode = _( "90-degree" );         break;
             case DIRECTION_45::CORNER_MODE::ROUNDED_90: cornerMode = _( "90-degree rounded" ); break;
             default: break;
+            }
+
+            if( m_router->SupportsFreeAngle() )
+            {
+                switch( m_router->Settings().GetCornerShape() )
+                {
+                case PNS::CS_45_STRAIGHT_FIRST:
+                case PNS::CS_45_ROUNDED_STRAIGHT_FIRST:   cornerMode += _( ", straight first" );   break;
+                case PNS::CS_45_DIAGONAL_FIRST:
+                case PNS::CS_45_ROUNDED_DIAGONAL_FIRST:   cornerMode += _( ", diagonal first" );   break;
+                case PNS::CS_90_HORIZONTAL_FIRST:
+                case PNS::CS_90_ROUNDED_HORIZONTAL_FIRST: cornerMode += _( ", horizontal first" ); break;
+                case PNS::CS_90_VERTICAL_FIRST:
+                case PNS::CS_90_ROUNDED_VERTICAL_FIRST:   cornerMode += _( ", vertical first" );   break;
+                default: break;
+                }
             }
         }
 
@@ -3924,6 +4196,10 @@ void ROUTER_TOOL::setTransitions()
     Go( &ROUTER_TOOL::ChangeRouterMode,       PCB_ACTIONS::routerHighlightMode.MakeEvent() );
     Go( &ROUTER_TOOL::ChangeRouterMode,       PCB_ACTIONS::routerShoveMode.MakeEvent() );
     Go( &ROUTER_TOOL::ChangeRouterMode,       PCB_ACTIONS::routerWalkaroundMode.MakeEvent() );
+
+    for( const TOOL_ACTION* action : PCB_ACTIONS::CornerShapes() )
+        Go( &ROUTER_TOOL::ChangeCornerShape,  action->MakeEvent() );
+
     Go( &ROUTER_TOOL::CycleRouterMode,        PCB_ACTIONS::cycleRouterMode.MakeEvent() );
     Go( &ROUTER_TOOL::InlineDrag,             PCB_ACTIONS::routerInlineDrag.MakeEvent() );
     Go( &ROUTER_TOOL::InlineBreakTrack,       PCB_ACTIONS::breakTrack.MakeEvent() );
@@ -3981,4 +4257,5 @@ void ROUTER_TOOL::setTransitions()
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerMode90.MakeEvent() );
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc45.MakeEvent() );
     Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeArc90.MakeEvent() );
+    Go( &ROUTER_TOOL::handlePnSCornerModeChange, ACT_SwitchCornerModeFreeAngle.MakeEvent() );
 }

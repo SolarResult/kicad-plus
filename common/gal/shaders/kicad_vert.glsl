@@ -44,6 +44,7 @@ varying vec2 v_circleCoords;
 uniform float u_worldPixelSize;
 uniform vec2 u_screenPixelSize;
 uniform float u_pixelSizeMultiplier;
+uniform float u_lineAlignMultiplier;
 uniform float u_minLinePixelWidth;
 uniform vec2 u_antialiasingOffset;
 
@@ -78,7 +79,7 @@ void computeLineCoords( bool posture, vec2 vs, vec2 vp, vec2 texcoord, vec2 dir,
         vec4 screenOffset = vec4( s.x * offsetNorm.x  * u_screenPixelSize.x, s.y * offsetNorm.y  * u_screenPixelSize.y , 0, 0);
         vec4 adjust = vec4(-1, -1, 0, 0);
 
-        if( mod( pixelWidth * u_pixelSizeMultiplier, 2.0 ) > 0.9 )
+        if( mod( pixelWidth * u_lineAlignMultiplier, 2.0 ) > 0.9 )
         {
             adjust += vec4( u_screenPixelSize.x, u_screenPixelSize.y, 0, 0 ) * 0.5;
         }

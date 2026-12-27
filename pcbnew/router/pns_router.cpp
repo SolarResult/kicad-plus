@@ -80,6 +80,9 @@ ROUTER::ROUTER()
     m_settings = nullptr;
     m_iface = nullptr;
     m_visibleViewArea.SetMaximum();
+    m_offeredShape = CS_AUTOMATIC;
+    m_keepDeadEnds = false;
+    m_otherOrderOffered = false;
 }
 
 
@@ -482,6 +485,7 @@ bool ROUTER::StartRouting( const VECTOR2I& aP, ITEM* aStartItem, int aLayer, con
 {
     GetRuleResolver()->ClearCaches();
     m_clusterOverflowCache.clear();
+    m_otherOrderOffered = false;
 
     if( m_mode == PNS_MODE_SPREAD_TRACKS )
     {
@@ -1080,10 +1084,14 @@ void ROUTER::ClearViewDecorations()
 
 void ROUTER::FlipPosture()
 {
-    if( m_state == ROUTE_TRACK )
-    {
+    if( m_state != ROUTE_TRACK )
+        return;
+
+    // A fixed shape stays fixed, but in the other order
+    if( SupportsFreeAngle() && m_settings->GetCornerShape() != CS_AUTOMATIC )
+        m_settings->SetCornerShape( ROUTING_SETTINGS::OtherOrder( m_settings->GetCornerShape() ) );
+    else
         m_placer->FlipPosture();
-    }
 }
 
 
@@ -1146,19 +1154,44 @@ bool ROUTER::IsPlacingVia() const
 }
 
 
+bool ROUTER::SupportsFreeAngle() const
+{
+    return m_mode == PNS_MODE_ROUTE_SINGLE;
+}
+
+
 void ROUTER::ToggleCornerMode()
 {
-    DIRECTION_45::CORNER_MODE mode = m_settings->GetCornerMode();
+    m_settings->CycleCornerMode( SupportsFreeAngle() );
+}
 
-    switch( m_settings->GetCornerMode() )
+
+void ROUTER::NextCornerShape( bool aOnlyFlip )
+{
+    // Only the order matters for a differential pair
+    if( !SupportsFreeAngle() )
     {
-    case DIRECTION_45::CORNER_MODE::MITERED_45: mode = DIRECTION_45::CORNER_MODE::ROUNDED_45; break;
-    case DIRECTION_45::CORNER_MODE::ROUNDED_45: mode = DIRECTION_45::CORNER_MODE::MITERED_90; break;
-    case DIRECTION_45::CORNER_MODE::MITERED_90: mode = DIRECTION_45::CORNER_MODE::ROUNDED_90; break;
-    case DIRECTION_45::CORNER_MODE::ROUNDED_90: mode = DIRECTION_45::CORNER_MODE::MITERED_45; break;
+        FlipPosture();
+        return;
     }
 
-    m_settings->SetCornerMode( mode );
+    CORNER_SHAPE shape = m_settings->GetCornerShape();
+
+    // Start over if the shape was chosen in another way in the meantime
+    if( shape != m_offeredShape )
+        m_otherOrderOffered = false;
+
+    if( shape == CS_AUTOMATIC )
+    {
+        // Continue from what is on the screen
+        CORNER_ORDER order = m_placer ? m_placer->CurrentCornerOrder() : CO_AUTOMATIC;
+
+        m_settings->SetCornerOrder( order == CO_AUTOMATIC ? CO_FIRST : order );
+        shape = m_settings->GetCornerShape();
+    }
+
+    m_offeredShape = ROUTING_SETTINGS::NextCornerShape( shape, aOnlyFlip, m_otherOrderOffered );
+    m_settings->SetCornerShape( m_offeredShape );
 }
 
 

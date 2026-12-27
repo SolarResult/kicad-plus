@@ -194,6 +194,9 @@ protected:
 
     void beforeRedraw() override;
 
+    /// @copydoc EDA_DRAW_PANEL_GAL::crosshairStyle()
+    KIGFX::CROSSHAIR_STYLE crosshairStyle() const override;
+
 protected:
     std::unique_ptr<DS_PROXY_VIEW_ITEM> m_drawingSheet;  ///< Currently used drawing-sheet.
 

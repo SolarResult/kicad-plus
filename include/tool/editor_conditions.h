@@ -111,6 +111,15 @@ public:
     SELECTION_CONDITION GridOverrides();
 
     /**
+     * Create a functor testing if the grid (size and origin) is locked in a frame.
+     *
+     * @note This requires the frame passed into the constructor be be derived from EDA_DRAW_FRAME.
+     *
+     * @return Functor testing if the grid is locked
+     */
+    SELECTION_CONDITION GridLocked();
+
+    /**
      * Create a functor testing if polar coordinates are current being used.
      *
      * @note This requires the frame passed into the constructor be be derived from EDA_DRAW_FRAME.
@@ -157,6 +166,9 @@ protected:
 
     /// Helper function used by GridOverrides().
     static bool gridOverridesFunc( const SELECTION& aSelection, EDA_DRAW_FRAME* aFrame );
+
+    /// Helper function used by GridLocked().
+    static bool gridLockedFunc( const SELECTION& aSelection, EDA_DRAW_FRAME* aFrame );
 
     /// Helper function used by PolarCoordinates().
     static bool polarCoordFunc( const SELECTION& aSelection, EDA_DRAW_FRAME* aFrame );

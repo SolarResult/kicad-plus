@@ -114,6 +114,12 @@ public:
     int GetAntialiasSupersamplingFactor() const;
     VECTOR2D GetAntialiasRenderingOffset() const;
 
+    /**
+     * @return the factor applied to line widths in pixels by the line shader when deciding
+     *         whether a line needs a half pixel shift to line up with the pixel grid.
+     */
+    int GetAntialiasLineAlignMultiplier() const;
+
 protected:
     /// Binds a specific Framebuffer Object.
     void bindFb( unsigned int aFb );

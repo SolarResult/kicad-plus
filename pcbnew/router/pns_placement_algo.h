@@ -27,6 +27,7 @@
 #include "pns_algo_base.h"
 #include "pns_sizes_settings.h"
 #include "pns_itemset.h"
+#include "pns_routing_settings.h"
 
 namespace PNS {
 
@@ -139,6 +140,9 @@ public:
     virtual void FlipPosture()
     {
     }
+
+    /// @return the order of the two parts of the present track, or CO_AUTOMATIC if it has none.
+    virtual CORNER_ORDER CurrentCornerOrder() const { return CO_AUTOMATIC; }
 
     /**
      * Perform on-the-fly update of the width, via diameter & drill size from

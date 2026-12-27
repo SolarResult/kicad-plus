@@ -31,9 +31,11 @@
 #include <id.h>
 #include <settings/common_settings.h>
 #include <settings/settings_manager.h>
+#include <widgets/new_setting_dot.h>
 #include <widgets/std_bitmap_button.h>
 #include <widgets/ui_common.h>
 #include <wx/filedlg.h>
+#include <wx/gbsizer.h>
 
 #include <algorithm>
 
@@ -90,6 +92,21 @@ PANEL_COMMON_SETTINGS::PANEL_COMMON_SETTINGS( wxWindow* aParent ) :
 
     widestAntialiasing += m_antialiasing->FromDIP( 34 );
     m_antialiasing->SetMinSize( wxSize( std::max( widestAntialiasing, m_antialiasing->GetBestSize().x ), -1 ) );
+
+    wxGridBagSizer* grid = dynamic_cast<wxGridBagSizer*>( m_antialiasing->GetContainingSizer() );
+
+    if( grid && NEW_SETTINGS::IsNew( wxS( "common.antialiasing_ultra" ) ) )
+    {
+        // Behind the choice, so the page looks the same once the setting is no longer new
+        wxBoxSizer*        row = new wxBoxSizer( wxHORIZONTAL );
+        const wxGBPosition position = grid->GetItemPosition( m_antialiasing );
+
+        grid->Detach( m_antialiasing );
+        grid->Add( row, position, wxGBSpan( 1, 1 ), wxALIGN_CENTER_VERTICAL | wxRIGHT, 5 );
+        row->Add( m_antialiasing, 1, wxALIGN_CENTER_VERTICAL );
+        row->Add( new NEW_SETTING_DOT( this, wxS( "common.antialiasing_ultra" ) ), 0,
+                  wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP( 6 ) );
+    }
 
     ShowFileManagerWidgets( ADVANCED_CFG::GetCfg().m_EnableLibDir );
 
@@ -213,7 +230,11 @@ bool PANEL_COMMON_SETTINGS::TransferDataFromWindow()
     commonSettings->m_System.file_explorer = m_textCtrlFileManager->GetValue();
     commonSettings->m_System.file_history_size = m_fileHistorySize->GetValue();
 
-    commonSettings->m_Graphics.aa_mode = m_antialiasing->GetSelection();
+    if( commonSettings->m_Graphics.aa_mode != m_antialiasing->GetSelection() )
+    {
+        commonSettings->m_Graphics.aa_mode = m_antialiasing->GetSelection();
+        NEW_SETTINGS::MarkChanged( wxS( "common.antialiasing_ultra" ) );
+    }
 
     const std::vector<CANVAS_CHOICE> choices = canvasChoices();
     int                              sel = m_canvasType->GetSelection();

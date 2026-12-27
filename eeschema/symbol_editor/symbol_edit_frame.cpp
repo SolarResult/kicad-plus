@@ -718,7 +718,9 @@ void SYMBOL_EDIT_FRAME::setupUIConditions()
     mgr->SetConditions( ACTIONS::revert,              ENABLE( revertableCondition ) );
 
     mgr->SetConditions( ACTIONS::toggleGrid,          CHECK( cond.GridVisible() ) );
-    mgr->SetConditions( ACTIONS::toggleGridOverrides, CHECK( cond.GridOverrides() ) );
+    mgr->SetConditions( ACTIONS::toggleGridOverrides, ACTION_CONDITIONS().Check( cond.GridOverrides() )
+                                                                         .Enable( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::toggleGridLock,      CHECK( cond.GridLocked() ) );
 
     mgr->SetConditions( ACTIONS::cut,                 ENABLE( isGraphicallyEditableCond ) );
     mgr->SetConditions( ACTIONS::copy,                ENABLE( haveSymbolCond ) );

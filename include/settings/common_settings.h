@@ -316,5 +316,8 @@ public:
     /// Preview-component requirements explicitly dismissed by the user.
     std::vector<wxString> m_DeclinedModelPreviewRequirements;
 
+    /// New KiCad Plus settings the user has changed since; see NEW_SETTINGS.
+    std::vector<wxString> m_ChangedNewSettings;
+
     std::unique_ptr<COMMON_SETTINGS_INTERNALS> m_csInternals;
 };

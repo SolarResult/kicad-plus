@@ -2632,15 +2632,10 @@ void CONNECTION_GRAPH::buildConnectionGraph( std::function<void( SCH_ITEM* )>* a
     for( CONNECTION_SUBGRAPH* subgraph : m_driver_subgraphs )
         m_sheet_to_subgraphs_map[ subgraph->m_sheet ].emplace_back( subgraph );
 
-    thread_pool& tp = GetKiCadThreadPool();
-
-    auto results = tp.submit_loop( 0, m_driver_subgraphs.size(),
-                            [&]( const int ii )
-                            {
-                                m_driver_subgraphs[ii]->UpdateItemConnections();
-                            });
-
-    results.wait();
+    // Not run on the thread pool: subgraphs can share item connections (and bus members), so
+    // cloning into them in parallel is a data race that corrupts the member lists.
+    for( CONNECTION_SUBGRAPH* subgraph : m_driver_subgraphs )
+        subgraph->UpdateItemConnections();
 
     // Build equivalence classes over global subgraphs that are linked by shared
     // global label names. Two global subgraphs are in the same class whenever
@@ -2933,12 +2928,9 @@ void CONNECTION_GRAPH::buildConnectionGraph( std::function<void( SCH_ITEM* )>* a
                 subgraph->UpdateItemConnections();
             };
 
-    auto results1 = tp.submit_loop( 0, m_driver_subgraphs.size(),
-                            [&]( const int ii )
-                            {
-                                propagateConnectionsTask( m_driver_subgraphs[ii] );
-                            } );
-    results1.wait();
+    // Serial for the same reason as the first UpdateItemConnections() pass above
+    for( CONNECTION_SUBGRAPH* subgraph : m_driver_subgraphs )
+        propagateConnectionsTask( subgraph );
 
     // Phase 2: promote sheet-pin subgraphs to buses based on the matching child-sheet
     // hier label.  This reads other subgraphs' connections via label->Connection() and

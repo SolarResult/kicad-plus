@@ -38,6 +38,7 @@
 #include <kiface_base.h>
 #include <kiway.h>
 #include <board_design_settings.h>
+#include <collision_hatch.h>
 #include <settings/color_settings.h>
 #include <pgm_base.h>
 #include <pcb_edit_frame.h>
@@ -111,6 +112,9 @@
 #include <tools/pcb_grid_helper.h>
 #include <tools/pcb_selection_tool.h>
 #include <tools/pcb_picker_tool.h>
+#include <tools/ripup_tool.h>
+#include <tools/change_tool.h>
+#include <tools/show_tool.h>
 #include <tools/pcb_point_editor.h>
 #include <tools/edit_tool.h>
 #include <tools/pcb_edit_table_tool.h>
@@ -206,6 +210,7 @@ BEGIN_EVENT_TABLE( PCB_EDIT_FRAME, PCB_BASE_FRAME )
     // User interface update event handlers.
     EVT_UPDATE_UI( ID_AUX_TOOLBAR_PCB_TRACK_WIDTH, PCB_EDIT_FRAME::OnUpdateSelectTrackWidth )
     EVT_UPDATE_UI( ID_AUX_TOOLBAR_PCB_VIA_SIZE, PCB_EDIT_FRAME::OnUpdateSelectViaSize )
+    EVT_UPDATE_UI( ID_AUX_TOOLBAR_PCB_CORNER_SHAPE, PCB_EDIT_FRAME::OnUpdateCornerShape )
     EVT_UPDATE_UI_RANGE( ID_POPUP_PCB_SELECT_WIDTH1, ID_POPUP_PCB_SELECT_WIDTH8,
                          PCB_EDIT_FRAME::OnUpdateSelectTrackWidth )
     EVT_UPDATE_UI_RANGE( ID_POPUP_PCB_SELECT_VIASIZE1, ID_POPUP_PCB_SELECT_VIASIZE8,
@@ -237,6 +242,7 @@ PCB_EDIT_FRAME::PCB_EDIT_FRAME( KIWAY* aKiway, wxWindow* aParent ) :
     m_SelViaSizeBox = nullptr;
     m_SelViaStackBox = nullptr;
     m_CurrentVariantCtrl = nullptr;
+    m_SelCornerShape = nullptr;
     m_ShowLayerManagerTools = true;
     m_supportsAutoSave = true;
     m_ProbingSchToPcb = false;
@@ -904,6 +910,36 @@ void PCB_EDIT_FRAME::SetBoard( BOARD* aBoard, bool aBuildConnectivity, PROGRESS_
     PCB_BASE_EDIT_FRAME::SetBoard( aBoard, aReporter );
 
     aBoard->AddListener( this );
+
+    if( !m_collisionHatch )
+    {
+        m_collisionHatch = std::make_unique<COLLISION_HATCH>( GetCanvas()->GetView(),
+                [this]()
+                {
+                    return GetPcbNewSettings()->m_Plus.m_HatchCollisions;
+                },
+                [this]()
+                {
+                    if( m_collisionUpdatePending )
+                        return;
+
+                    m_collisionUpdatePending = true;
+
+                    CallAfter(
+                            [this]()
+                            {
+                                m_collisionUpdatePending = false;
+
+                                if( m_collisionHatch )
+                                {
+                                    m_collisionHatch->Update();
+                                    GetCanvas()->Refresh();
+                                }
+                            } );
+                } );
+    }
+
+    m_collisionHatch->SetBoard( aBoard );
     aBoard->SetProject( &Prj() );
 
     if( aBuildConnectivity )
@@ -1160,6 +1196,9 @@ void PCB_EDIT_FRAME::setupTools()
     m_toolManager->RegisterTool( new GRAPHIC_EDIT_TOOL );
     m_toolManager->RegisterTool( new EMBED_TOOL );
     m_toolManager->RegisterTool( new DIFF_PHASE_SKEW_TOOL );
+    m_toolManager->RegisterTool( new RIPUP_TOOL );
+    m_toolManager->RegisterTool( new CHANGE_TOOL );
+    m_toolManager->RegisterTool( new SHOW_TOOL );
     m_toolManager->InitTools();
 
     for( TOOL_BASE* tool : m_toolManager->Tools() )
@@ -1227,7 +1266,11 @@ void PCB_EDIT_FRAME::setupUIConditions()
     mgr->SetConditions( ACTIONS::redo,         ENABLE( cond.RedoAvailable() ) );
 
     mgr->SetConditions( ACTIONS::toggleGrid,          CHECK( cond.GridVisible() ) );
-    mgr->SetConditions( ACTIONS::toggleGridOverrides, CHECK( cond.GridOverrides() ) );
+    mgr->SetConditions( ACTIONS::toggleGridOverrides, ACTION_CONDITIONS().Check( cond.GridOverrides() )
+                                                                         .Enable( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::toggleGridLock,      CHECK( cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::gridOrigin,          ENABLE( !cond.GridLocked() ) );
+    mgr->SetConditions( ACTIONS::gridResetOrigin,     ENABLE( !cond.GridLocked() ) );
     mgr->SetConditions( ACTIONS::togglePolarCoords,   CHECK( cond.PolarCoordinates() ) );
 
     mgr->SetConditions( ACTIONS::cut,          ENABLE( cond.HasItems() ) );
@@ -1474,6 +1517,15 @@ void PCB_EDIT_FRAME::setupUIConditions()
 
     mgr->SetConditions( PCB_ACTIONS::autoTrackWidth, CHECK( isAutoTrackWidth ) );
 
+    auto ripupThroughViasCond =
+            [this]( const SELECTION& )
+            {
+                PCBNEW_SETTINGS* cfg = GetPcbNewSettings();
+                return cfg && cfg->m_RipupThroughVias;
+            };
+
+    mgr->SetConditions( PCB_ACTIONS::ripupThroughVias, CHECK( ripupThroughViasCond ) );
+
     auto haveNetCond =
             [] ( const SELECTION& aSel )
             {
@@ -1548,6 +1600,7 @@ void PCB_EDIT_FRAME::setupUIConditions()
     CURRENT_TOOL( ACTIONS::measureTool );
     CURRENT_TOOL( ACTIONS::selectionTool );
     CURRENT_TOOL( PCB_ACTIONS::localRatsnestTool );
+    CURRENT_TOOL( PCB_ACTIONS::showTool );
 
     auto isDRCIdle =
             [this] ( const SELECTION& )
@@ -1563,6 +1616,8 @@ void PCB_EDIT_FRAME::setupUIConditions()
     // These tools edit the board, so they must be disabled during some operations
     CURRENT_EDIT_TOOL( ACTIONS::embeddedFiles );
     CURRENT_EDIT_TOOL( ACTIONS::deleteTool );
+    CURRENT_EDIT_TOOL( PCB_ACTIONS::ripupTool );
+    CURRENT_EDIT_TOOL( PCB_ACTIONS::changeTool );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::placeFootprint );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::placeDesignBlock );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::routeSingleTrack);
@@ -1595,7 +1650,9 @@ void PCB_EDIT_FRAME::setupUIConditions()
     CURRENT_EDIT_TOOL( PCB_ACTIONS::drawRadialDimension );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::drawLeader );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::drillOrigin );
-    CURRENT_EDIT_TOOL( ACTIONS::gridSetOrigin );
+    mgr->SetConditions( ACTIONS::gridSetOrigin,
+                        ACTION_CONDITIONS().Check( cond.CurrentTool( ACTIONS::gridSetOrigin ) )
+                                           .Enable( SELECTION_CONDITION( isDRCIdle ) && !cond.GridLocked() ) );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::createArray );
     CURRENT_EDIT_TOOL( PCB_ACTIONS::placeSubGrid );
 
@@ -1868,6 +1925,12 @@ void PCB_EDIT_FRAME::doCloseWindow()
     {
         m_auimgr.GetPane( wxS( "LayersManager" ) ).Show( false );
         m_auimgr.GetPane( wxS( "TabbedPanel" ) ).Show( false );
+    }
+
+    if( m_collisionHatch )
+    {
+        GetBoard()->RemoveListener( m_collisionHatch.get() );
+        m_collisionHatch.reset();
     }
 
     // Unlink the old project if needed
@@ -2929,6 +2992,9 @@ void PCB_EDIT_FRAME::CommonSettingsChanged( int aFlags )
     SetElementVisibility( LAYER_RATSNEST, GetPcbNewSettings()->m_Display.m_ShowGlobalRatsnest );
 
     GetGalDisplayOptions().ReadWindowSettings( GetPcbNewSettings()->m_Window );
+
+    if( m_collisionHatch )
+        m_collisionHatch->SettingsChanged();
 
     // Netclass definitions could have changed, either by us or by Eeschema, so we need to
     // recompile the implicit rules

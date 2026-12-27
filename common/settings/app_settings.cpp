@@ -529,6 +529,8 @@ void APP_SETTINGS_BASE::addParamsForWindow( WINDOW_SETTINGS* aWindow, const std:
     m_params.emplace_back( new PARAM<wxString>( aJsonPath + ".grid.user_grid_y",
             &aWindow->grid.user_grid_y, wxEmptyString ) );
 
+    m_params.emplace_back( new PARAM<bool>( aJsonPath + ".grid.locked", &aWindow->grid.locked, false ) );
+
     // for grid overrides, give just the schematic and symbol editors sane values
     if( m_filename == wxS( "eeschema" ) || m_filename == wxS( "symbol_editor" ) )
     {

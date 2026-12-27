@@ -1,0 +1,4 @@
+#!/bin/sh
+# wx-config of MSYS2 calls cygpath; here every path is already a Linux path.
+for p; do :; done
+echo "$p"

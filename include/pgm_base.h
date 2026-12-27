@@ -38,6 +38,7 @@
 #include <mutex>
 #include <vector>
 #include <memory>
+#include <atomic>
 #include <search_stack.h>
 #include <settings/environment.h>
 #include <wx/filename.h>

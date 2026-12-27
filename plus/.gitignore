@@ -1,0 +1,2 @@
+# The main .gitignore skips pictures
+!*.png

@@ -286,6 +286,11 @@ void KICAD_MANAGER_FRAME::doReCreateMenuBar()
     menuBar->Append( prefsMenu, _( "&Preferences" ) );
     AddStandardHelpMenu( menuBar );
 
+#ifdef KICAD_UPDATE_CHECK
+    if( ACTION_MENU* helpMenu = dynamic_cast<ACTION_MENU*>( menuBar->GetMenu( menuBar->GetMenuCount() - 1 ) ) )
+        helpMenu->Add( KICAD_MANAGER_ACTIONS::checkForUpdates );
+#endif
+
     SetMenuBar( menuBar );
     delete oldMenuBar;
 }

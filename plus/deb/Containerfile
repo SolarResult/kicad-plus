@@ -1,0 +1,31 @@
+# Build environment for KiCad 10.x and 11.x on Debian 13 (trixie).
+#
+# The image uses the same Debian release as the host on purpose: binaries
+# built here link against exactly the libraries the host has, so they run
+# natively on the host (no sandbox, no Flatpak).
+FROM docker.io/library/debian:trixie
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Based on kicad/install-deps.sh, minus the documentation tool chain.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential cmake ninja-build ccache mold pkg-config git ca-certificates \
+      xvfb xauth gdb \
+      gettext file dpkg-dev \
+      libcairo2-dev libpixman-1-dev libglu1-mesa-dev libgl1-mesa-dev libx11-dev mesa-common-dev \
+      libgtk-3-dev libglm-dev \
+      libwxgtk3.2-dev libwxgtk-webview3.2-dev python3-wxgtk4.0 \
+      libbz2-dev libssl-dev libzstd-dev zlib1g-dev \
+      python3-dev swig python3-pytest python3-cairosvg python3-numpy \
+      libocct-modeling-algorithms-dev libocct-modeling-data-dev libocct-data-exchange-dev \
+      libocct-visualization-dev libocct-foundation-dev libocct-ocaf-dev \
+      libgit2-dev libsecret-1-dev libboost-all-dev libcurl4-openssl-dev \
+      libngspice0-dev ngspice unixodbc-dev libspnav-dev libnng-dev \
+      libprotobuf-dev protobuf-compiler shared-mime-info \
+      libzint-dev libpoppler-dev libpoppler-glib-dev \
+      libharfbuzz-dev libfontconfig-dev libfreetype-dev \
+      libsqlite3-dev glslang-tools spirv-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV CCACHE_DIR=/ccache \
+    CCACHE_MAXSIZE=40G

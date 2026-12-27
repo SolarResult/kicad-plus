@@ -125,6 +125,12 @@ public:
     virtual void DisplayToolMsg( const wxString& msg ) {};
 
     /**
+     * Called when a hotkey was pressed for an action which is currently disabled.  This allows the
+     * holder to explain why nothing happened.
+     */
+    virtual void HandleDisabledHotkey( const TOOL_ACTION& aAction ) {}
+
+    /**
      * Select the given action in the toolbar group which contains it, if any.
      */
     virtual void SelectToolbarAction( const TOOL_ACTION& aAction ) {}

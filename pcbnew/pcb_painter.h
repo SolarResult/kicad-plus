@@ -243,6 +243,16 @@ public:
         m_highlightedConstraintMembers = std::move( aItems );
     }
 
+    /**
+     * Nets whose ratsnest is emphasized by the Show tool.
+     *
+     * Their airwires are drawn on top, thicker and brighter, and are drawn even when the global
+     * ratsnest is off or the net's ratsnest is hidden.  This is a transient display state which
+     * is never saved.
+     */
+    void SetShownRatsnestNets( const std::set<int>& aNets ) { m_shownRatsnestNets = aNets; }
+    const std::set<int>& GetShownRatsnestNets() const { return m_shownRatsnestNets; }
+
 public:
     bool               m_ForcePadSketchModeOn;
     bool               m_ForceShowFieldsWhenFPSelected;
@@ -269,6 +279,9 @@ protected:
 
     /// Set of net codes that should not have their ratsnest displayed
     std::set<int> m_hiddenNets;
+
+    ///< Set of net codes whose ratsnest is always displayed, and emphasized
+    std::set<int> m_shownRatsnestNets;
 
     // These opacity overrides multiply with any opacity in the base layer color
     double m_trackOpacity;           ///< Opacity override for all tracks

@@ -1451,6 +1451,14 @@ HANDLER_RESULT<Empty> API_HANDLER_PCB::handleSetBoardOrigin(
     {
         PCB_EDIT_FRAME* f = frame();
 
+        if( f && f->IsGridLocked() )
+        {
+            ApiResponseStatus e;
+            e.set_status( ApiStatusCode::AS_BAD_REQUEST );
+            e.set_error_message( "The grid is locked" );
+            return tl::unexpected( e );
+        }
+
         if( f )
         {
             frame()->CallAfter(

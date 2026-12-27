@@ -3387,6 +3387,35 @@ static struct TRACK_VIA_DESC
                 .Map( FILLING_MODE::FILLED,     _HKI( "Filled" ) )
                 .Map( FILLING_MODE::NOT_FILLED, _HKI( "Not filled" ) );
 
+        // Same as in pad.cpp: which of the two files initializes first depends on the platform.
+        // Ensure post-machining mode enum choices are defined before properties use them
+        {
+            ENUM_MAP<PAD_DRILL_POST_MACHINING_MODE>& pmMap =
+                    ENUM_MAP<PAD_DRILL_POST_MACHINING_MODE>::Instance();
+
+            if( pmMap.Choices().GetCount() == 0 )
+            {
+                pmMap.Undefined( PAD_DRILL_POST_MACHINING_MODE::UNKNOWN )
+                    .Map( PAD_DRILL_POST_MACHINING_MODE::NOT_POST_MACHINED, _HKI( "Not post-machined" ) )
+                    .Map( PAD_DRILL_POST_MACHINING_MODE::COUNTERBORE,       _HKI( "Counterbore" ) )
+                    .Map( PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK,       _HKI( "Countersink" ) );
+            }
+        }
+
+        // Ensure backdrill mode enum choices are defined before properties use them
+        {
+            ENUM_MAP<BACKDRILL_MODE>& bdMap = ENUM_MAP<BACKDRILL_MODE>::Instance();
+
+            if( bdMap.Choices().GetCount() == 0 )
+            {
+                bdMap.Undefined( BACKDRILL_MODE::NO_BACKDRILL )
+                    .Map( BACKDRILL_MODE::NO_BACKDRILL,     _HKI( "No backdrill" ) )
+                    .Map( BACKDRILL_MODE::BACKDRILL_BOTTOM, _HKI( "Backdrill bottom" ) )
+                    .Map( BACKDRILL_MODE::BACKDRILL_TOP,    _HKI( "Backdrill top" ) )
+                    .Map( BACKDRILL_MODE::BACKDRILL_BOTH,   _HKI( "Backdrill both" ) );
+            }
+        }
+
         // clang-format on: the suggestion is less readable
 
         // Pad and via registration can run in either order across translation units.

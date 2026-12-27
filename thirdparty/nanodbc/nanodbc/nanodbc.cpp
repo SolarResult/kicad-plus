@@ -170,7 +170,8 @@ using nanodbc::wide_string;
  **********************************************************************************************************************/
 
 #if defined( _LIBCPP_VERSION )
-#if _LIBCPP_VERSION >= 190102
+// On Windows SQLWCHAR is wchar_t, for which libc++ has its own specialization.
+#if _LIBCPP_VERSION >= 190102 && !( defined( _WIN32 ) && defined( NANODBC_ENABLE_UNICODE ) )
 
 template <>
 struct std::char_traits<NANODBC_SQLCHAR>

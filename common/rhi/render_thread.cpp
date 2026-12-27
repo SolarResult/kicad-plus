@@ -123,7 +123,18 @@ static uint32_t fitSupersampleFactor( uint32_t aRequested, const KIGFX::WINDOW_S
 {
     uint32_t factor = std::clamp<uint32_t>( aRequested, 1, 4 );
 
-    while( factor > 1 && std::max( aWS.backingWidth, aWS.backingHeight ) * factor > aMaxTextureSize )
+    // Above 2 the targets of a large screen would eat the video memory
+    const double maxPixelsAbove2x = 64.0e6;
+
+    auto fits = [&]()
+    {
+        const double pixels = static_cast<double>( aWS.backingWidth ) * aWS.backingHeight * factor * factor;
+
+        return std::max( aWS.backingWidth, aWS.backingHeight ) * factor <= aMaxTextureSize
+               && ( factor <= 2 || pixels <= maxPixelsAbove2x );
+    };
+
+    while( factor > 1 && !fits() )
         --factor;
 
     return factor;

@@ -39,6 +39,8 @@
 #include <pcb_grid_item.h>
 #include <pcb_base_frame.h>
 #include <pcbnew_settings.h>
+#include <plus_crosshair.h>
+#include <tool/tool_manager.h>
 #include <ratsnest/ratsnest_data.h>
 #include <ratsnest/ratsnest_view_item.h>
 #include <pcb_board_outline.h>
@@ -347,6 +349,32 @@ void PCB_DRAW_PANEL_GAL::beforeRedraw()
     // or a display option changes
     if( m_localRatsnest && m_ratsnest->BoardInputsChanged( m_view ) )
         m_view->Update( m_ratsnest.get() );
+}
+
+
+KIGFX::CROSSHAIR_STYLE PCB_DRAW_PANEL_GAL::crosshairStyle() const
+{
+    PCB_BASE_FRAME* frame = dynamic_cast<PCB_BASE_FRAME*>( GetParentEDAFrame() );
+
+    if( !frame || !frame->IsType( FRAME_PCB_EDITOR ) || IsDialogPreview() || !frame->GetToolManager() )
+        return {};
+
+    PCBNEW_SETTINGS* cfg = GetAppSettings<PCBNEW_SETTINGS>( "pcbnew" );
+
+    if( !cfg )
+        return {};
+
+    TOOL_MANAGER*          toolMgr = frame->GetToolManager();
+    TOOL_BASE*             router = toolMgr->FindTool( "pcbnew.InteractiveRouter" );
+    PLUS_CROSSHAIR_CONTEXT context;
+
+    context.toolName = frame->CurrentToolName();
+    context.dragsTracks = frame->ToolStackIsEmpty() && router && router->IsToolActive();
+    context.toolShowsCursor = m_viewControls->IsCursorShown();
+    context.menuOpen = toolMgr->IsContextMenuActive();
+    context.shiftDown = wxGetKeyState( WXK_SHIFT );
+
+    return PlusCrosshairStyle( cfg->m_Plus, context );
 }
 
 

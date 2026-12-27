@@ -2207,6 +2207,48 @@ bool SHOVE::RewindToLastLockedNode()
 }
 
 
+void SHOVE::RewindToLastFixedNode()
+{
+    while( !m_nodeStack.empty() && !m_nodeStack.back().m_locked )
+    {
+        pruneRootLines( m_nodeStack.back().m_node );
+
+        // The node itself isn't deleted, as the caller may still hold one of its items.  It's owned
+        // by its parent, and goes away with that.
+        m_nodeStack.pop_back();
+    }
+
+    m_currentNode = m_nodeStack.empty() ? m_root : m_nodeStack.back().m_node;
+}
+
+
+bool SHOVE::RewindSpringbackToFixed( NODE* aNode )
+{
+    if( aNode == m_root )
+    {
+        m_nodeStack.clear();
+    }
+    else
+    {
+        auto iter = std::find_if( m_nodeStack.begin(), m_nodeStack.end(),
+                                  [&]( const SPRINGBACK_TAG& aTag )
+                                  {
+                                      return aTag.m_node == aNode && aTag.m_locked;
+                                  } );
+
+        if( iter == m_nodeStack.end() )
+            return false;
+
+        m_nodeStack.erase( std::next( iter ), m_nodeStack.end() );
+    }
+
+    aNode->KillChildren();
+    m_currentNode = aNode;
+
+    return true;
+}
+
+
 void SHOVE::UnlockSpringbackNode( NODE* aNode )
 {
     auto iter = m_nodeStack.begin();

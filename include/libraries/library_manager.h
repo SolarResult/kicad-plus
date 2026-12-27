@@ -27,6 +27,7 @@
 #include <mutex>
 #include <set>
 #include <shared_mutex>
+#include <atomic>
 #include <unordered_map>
 #include <vector>
 

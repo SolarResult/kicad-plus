@@ -174,6 +174,13 @@ TOOL_ACTION KICAD_MANAGER_ACTIONS::showPluginManager( TOOL_ACTION_ARGS()
         .Tooltip( _( "Run Plugin and Content Manager" ) )
         .Icon( BITMAPS::icon_pcm_24 ) );
 
+TOOL_ACTION KICAD_MANAGER_ACTIONS::checkForUpdates( TOOL_ACTION_ARGS()
+        .Name( "kicad.Control.checkForUpdates" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Check for Updates..." ) )
+        .Tooltip( _( "Look for a newer version of KiCad Plus" ) )
+        .Icon( BITMAPS::refresh ) );
+
 TOOL_ACTION KICAD_MANAGER_ACTIONS::openTextEditor( TOOL_ACTION_ARGS()
         .Name( "kicad.Control.openTextEditor" )
         .Scope( AS_GLOBAL )

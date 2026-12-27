@@ -75,6 +75,7 @@ std::optional<TOOLBAR_CONFIGURATION> SCH_EDIT_TOOLBAR_SETTINGS::DefaultToolbarCo
                           return menu;
                       } )
               .AppendAction( ACTIONS::toggleGridOverrides )
+              .AppendAction( ACTIONS::toggleGridLock )
               .AppendGroup( TOOLBAR_GROUP_CONFIG( _( "Units" ) )
                             .AddAction( ACTIONS::inchesUnits )
                             .AddAction( ACTIONS::milsUnits )

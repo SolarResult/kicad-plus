@@ -44,6 +44,9 @@ public:
     virtual void Begin() = 0;
     virtual void DrawBuffer( GLuint aBuffer ) = 0;
     virtual void Present() = 0;
+
+    /// @return the number of rendered pixels per screen pixel along each axis.
+    virtual int GetSupersamplingFactor() const { return 1; }
 };
 
 
@@ -70,7 +73,11 @@ private:
 class ANTIALIASING_SUPERSAMPLING : public OPENGL_PRESENTOR
 {
 public:
-    ANTIALIASING_SUPERSAMPLING( OPENGL_COMPOSITOR* aCompositor );
+    /**
+     * @param aFactor is the requested supersampling factor per axis.  It is lowered if the render
+     *                buffers would get too large.
+     */
+    ANTIALIASING_SUPERSAMPLING( OPENGL_COMPOSITOR* aCompositor, int aFactor = 2 );
 
     bool Init() override;
     unsigned int CreateBuffer() override;
@@ -82,13 +89,28 @@ public:
     void DrawBuffer( GLuint ) override;
     void Present() override;
 
+    int GetSupersamplingFactor() const override { return factor; }
+
 private:
+    /// Pick the largest factor up to the requested one that the render buffers can handle.
+    void updateFactor();
+
+    void loadShaders();
+
     OPENGL_COMPOSITOR* compositor;
+
+    int requestedFactor;
+    int factor;
 
     unsigned int ssaaMainBuffer;
     bool areBuffersCreated;
 
     bool areShadersCreated;
+
+    /// Box filter for factors above 2 (factor 2 uses a single bilinear sample)
+    std::unique_ptr<SHADER> downsampleShader;
+    GLint downsampleFactor;
+    GLint downsampleTexelSize;
 };
 
 class ANTIALIASING_SMAA : public OPENGL_PRESENTOR

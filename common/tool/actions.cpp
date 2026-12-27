@@ -1169,6 +1169,14 @@ TOOL_ACTION ACTIONS::toggleGridOverrides( TOOL_ACTION_ARGS()
         .ToolbarState( TOOLBAR_STATE::TOGGLE )
         .Icon( BITMAPS::grid_override ) );
 
+TOOL_ACTION ACTIONS::toggleGridLock( TOOL_ACTION_ARGS()
+        .Name( "common.Control.toggleGridLock" )
+        .Scope( AS_GLOBAL )
+        .FriendlyName( _( "Lock Grid" ) )
+        .Tooltip( _( "Lock the current grid and the grid origin, and use this one grid for all items" ) )
+        .ToolbarState( TOOLBAR_STATE::TOGGLE )
+        .Icon( BITMAPS::grid_lock ) );
+
 TOOL_ACTION ACTIONS::gridProperties( TOOL_ACTION_ARGS()
         .Name( "common.Control.editGrids" )
         .Scope( AS_GLOBAL )
@@ -1516,7 +1524,7 @@ TOOL_ACTION ACTIONS::reportBug( TOOL_ACTION_ARGS()
         .Name( "common.SuiteControl.reportBug" )
         .Scope( AS_GLOBAL )
         .FriendlyName( _( "Report Bug" ) )
-        .Tooltip( _( "Report a problem with KiCad" ) )
+        .Tooltip( _( "Report a problem with KiCad Plus" ) )
         .Icon( BITMAPS::bug ) );
 
 TOOL_ACTION ACTIONS::ddAddLibrary( TOOL_ACTION_ARGS()

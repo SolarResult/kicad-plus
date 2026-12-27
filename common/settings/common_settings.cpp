@@ -371,7 +371,7 @@ COMMON_SETTINGS::COMMON_SETTINGS() :
             &m_Graphics.canvas_type, EDA_DRAW_PANEL_GAL::GAL_TYPE_OPENGL ) );
 
     m_params.emplace_back( new PARAM<int>( "graphics.antialiasing_mode",
-            &m_Graphics.aa_mode, 2, 0, 2 ) );
+            &m_Graphics.aa_mode, 2, 0, 3 ) );
 
     m_params.emplace_back( new PARAM<int>( "system.local_history_debounce",
             &m_System.local_history_debounce, 5, 0, 100000 ) );
@@ -478,6 +478,9 @@ COMMON_SETTINGS::COMMON_SETTINGS() :
 
     m_params.emplace_back( new PARAM_LIST<wxString>( "system.declined_model_preview_requirements",
             &m_DeclinedModelPreviewRequirements, {} ) );
+
+    m_params.emplace_back( new PARAM_LIST<wxString>( "system.changed_new_settings",
+            &m_ChangedNewSettings, {} ) );
 
     m_params.emplace_back( new PARAM<bool>( "session.remember_open_files",
             &m_Session.remember_open_files, false ) );

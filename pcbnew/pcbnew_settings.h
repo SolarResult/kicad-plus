@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <plus_settings.h>
 #include <core/mirror.h> // for FLIP_DIRECTION
 #include <geometry/eda_angle.h>
 #include <geometry/geometry_utils.h>
@@ -238,6 +239,8 @@ public:
 
     DISPLAY_OPTIONS    m_Display;
 
+    PLUS_SETTINGS      m_Plus;
+
     FIELDS_TABLE_SETTINGS m_FieldEditorPanel;
 
     MAGNETIC_SETTINGS  m_MagneticItems;
@@ -267,6 +270,8 @@ public:
     bool      m_AllowFreePads;  // True: unlocked pads can be moved freely with respect to the footprint.
                                 // False (default): all pads are treated as locked for the purposes of
                                 // movement and any attempt to move them will move the footprint instead.
+
+    bool      m_RipupThroughVias; // True: ripping up to a junction passes vias that only change layer
 
     bool m_AreaAnchorPointSelection; // True: every reshapeable item in a multi-selection
     // shows its own anchor point handles

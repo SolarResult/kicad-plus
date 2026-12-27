@@ -44,6 +44,7 @@
 #include <core/profile.h>
 #include <pcb_generator.h>
 #include <tools/generator_tool.h>
+#include <collision_hatch.h>
 
 ZONE_FILLER_TOOL::ZONE_FILLER_TOOL() :
     PCB_TOOL_BASE( ZONE_FILLER_TOOL_NAME ),
@@ -54,6 +55,13 @@ ZONE_FILLER_TOOL::ZONE_FILLER_TOOL() :
 
 ZONE_FILLER_TOOL::~ZONE_FILLER_TOOL()
 {
+}
+
+
+static void checkCollisions( PCB_EDIT_FRAME* aFrame, const std::vector<ZONE*>& aFilledZones )
+{
+    if( COLLISION_HATCH* hatch = aFrame ? aFrame->GetCollisionHatch() : nullptr )
+        hatch->ZonesFilled( aFilledZones );
 }
 
 
@@ -157,6 +165,7 @@ void ZONE_FILLER_TOOL::CheckAllZones( wxWindow* aCaller, PROGRESS_REPORTER* aRep
     {
         commit.Push( _( "Fill Zone(s)" ), SKIP_CONNECTIVITY | ZONE_FILL_OP );
         getEditFrame<PCB_EDIT_FRAME>()->m_ZoneFillsDirty = false;
+        checkCollisions( getEditFrame<PCB_EDIT_FRAME>(), toFill );
     }
     else
     {
@@ -252,6 +261,7 @@ bool ZONE_FILLER_TOOL::FillAllZones( wxWindow* aCaller, PROGRESS_REPORTER* aRepo
 
         // Refill again as generators like via stitches can cause punch outs
         refillAroundGenerators( regenerated );
+        checkCollisions( frame, { board()->Zones().begin(), board()->Zones().end() } );
 
         filled = true;
     }
@@ -357,7 +367,10 @@ int ZONE_FILLER_TOOL::ZoneFillDirty( const TOOL_EVENT& aEvent )
     }
 
     if( filled )
+    {
         refillAroundGenerators( regenerated );
+        checkCollisions( frame, toFill );
+    }
 
     rebuildConnectivity();
     PostFillRefresh();
@@ -442,6 +455,7 @@ int ZONE_FILLER_TOOL::ZoneFill( const TOOL_EVENT& aEvent )
     {
         reporter->AdvancePhase();
         commit.Push( _( "Fill Zone(s)" ), SKIP_CONNECTIVITY | ZONE_FILL_OP );
+        checkCollisions( getEditFrame<PCB_EDIT_FRAME>(), toFill );
     }
     else
     {

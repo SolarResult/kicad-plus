@@ -99,12 +99,24 @@ PANEL_GRID_SETTINGS::PANEL_GRID_SETTINGS( wxWindow* aParent, UNITS_PROVIDER* aUn
     m_moveUpButton->SetBitmap( KiBitmapBundle( BITMAPS::small_up ) );
     m_moveDownButton->SetBitmap( KiBitmapBundle( BITMAPS::small_down ) );
 
+    if( m_cfg->m_Window.grid.locked )
+    {
+        // The current grid can't be selected, edited or moved.  The other grids aren't used while
+        // the grid is locked, so there's no harm in allowing the user to configure those.
+        m_gridsLabel->SetLabel( _( "Grids (locked)" ) );
+        m_currentGridCtrl->Disable();
+        m_addGridButton->Disable();
+    }
+
     Layout();
 }
 
 
 void PANEL_GRID_SETTINGS::ResetPanel()
 {
+    if( m_cfg->m_Window.grid.locked )
+        return;
+
     m_grids = m_cfg->DefaultGridSizeList();
     RebuildGridSizes();
 }
@@ -186,9 +198,11 @@ bool PANEL_GRID_SETTINGS::TransferDataFromWindow()
     // Apply the new settings
     GRID_SETTINGS& gridCfg = m_cfg->m_Window.grid;
 
-    gridCfg.grids = m_grids;
-
-    gridCfg.last_size_idx = m_currentGridCtrl->GetSelection();
+    if( !gridCfg.locked )
+    {
+        gridCfg.grids = m_grids;
+        gridCfg.last_size_idx = m_currentGridCtrl->GetSelection();
+    }
 
     gridCfg.fast_grid_1 = m_grid1Ctrl->GetSelection();
     gridCfg.fast_grid_2 = m_grid2Ctrl->GetSelection();
@@ -288,7 +302,7 @@ void PANEL_GRID_SETTINGS::onEditGrid()
 {
     int row = m_currentGridCtrl->GetSelection();
 
-    if( row < 0 )
+    if( row < 0 || m_cfg->m_Window.grid.locked )
         return;
 
     GRID                 editGrid = m_grids[row];
@@ -371,7 +385,7 @@ void PANEL_GRID_SETTINGS::OnMoveGridDown( wxCommandEvent& event )
 void PANEL_GRID_SETTINGS::OnUpdateEditGrid( wxUpdateUIEvent& event )
 {
     // Enable edit when there is a valid selection
-    event.Enable( m_currentGridCtrl->GetSelection() >= 0 );
+    event.Enable( m_currentGridCtrl->GetSelection() >= 0 && !m_cfg->m_Window.grid.locked );
 }
 
 
@@ -381,7 +395,7 @@ void PANEL_GRID_SETTINGS::OnUpdateMoveUp( wxUpdateUIEvent& event )
     int numRows = (int) m_grids.size();
 
     // Enable move up when there are multiple grids and it is not the first row
-    event.Enable( ( numRows > 1 ) && ( curRow > 0 ) );
+    event.Enable( ( numRows > 1 ) && ( curRow > 0 ) && !m_cfg->m_Window.grid.locked );
 }
 
 
@@ -391,12 +405,12 @@ void PANEL_GRID_SETTINGS::OnUpdateMoveDown( wxUpdateUIEvent& event )
     int numRows = (int) m_grids.size();
 
     // Enable move down when there are multiple grids and it is not the last row
-    event.Enable( ( numRows > 1 ) && ( curRow < ( numRows - 1 ) ) );
+    event.Enable( ( numRows > 1 ) && ( curRow < ( numRows - 1 ) ) && !m_cfg->m_Window.grid.locked );
 }
 
 
 void PANEL_GRID_SETTINGS::OnUpdateRemove( wxUpdateUIEvent& event )
 {
     // Enable remove if there is more than 1 grid
-    event.Enable( m_grids.size() > 1 );
+    event.Enable( m_grids.size() > 1 && !m_cfg->m_Window.grid.locked );
 }

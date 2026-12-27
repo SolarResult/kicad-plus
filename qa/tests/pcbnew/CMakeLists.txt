@@ -168,6 +168,17 @@ set( QA_PCBNEW_SRCS
     test_shape_hatch_knockout.cpp
     test_connect_board_shapes.cpp
     test_pcb_grid_helper.cpp
+    test_ripup_tool.cpp
+    test_plus_toolbars.cpp
+    test_track_stub.cpp
+    test_change_tool.cpp
+    test_show_tool.cpp
+    test_collision_hatch.cpp
+    test_track_hit_area.cpp
+    test_plus_crosshair.cpp
+    test_grid_lock.cpp
+    test_router_corner_shapes.cpp
+    test_router_free_angle.cpp
     test_save_load.cpp
     test_stacked_pin_netlist.cpp
     test_teardrop_marker_commit.cpp
